@@ -173,7 +173,7 @@ ersättningstypsnitt). LibreOffice 24.2 är renderad i samma behållare och har 
 Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
 
 - **Redigering:** gjord i omgång 3 och 5 (se *Redigering och sparande* och avsnitten för omgång 5 nedan). Kvar:
-  text i SmartArt-former som visar flera noder (se *Redigera SmartArt-text*) och i tabeller i grupper; `spAutoFit` i grupper; duplicera SmartArt som enskild form (diagram: omgång 9);
+  text i tabeller i grupper; `spAutoFit` i grupper; duplicera inbäddade objekt (OLE) som enskild form (diagram och SmartArt: omgång 9);
   diagramdata: flernivåkategorier skrivs som en nivå, bubbelstorlekar och diagramtypen ändras inte (se
   *Redigera diagramdata*);
   marginaler, avstånd före/efter, radavstånd i punkter och andra numreringsscheman i formatraden; markering över flera tabellceller;
@@ -1424,7 +1424,7 @@ markörlägena i `set_deck`, tangenterna i `text_keys`).
   hänvisningen borta; den nya noden syns i rätt ordning efter omläggningen och går att skriva i), ned/upp/ta bort
   och tangenterna. Det ignorerade `smartart_alla` (`KLADD_PPTX_SWEEP`) redigerar en nod och lägger till en nod i
   varje diagram i materialet, sparar, validerar och öppnar igen: 54 diagram, inga fel.
-- **Kvar:** SmartArt-text där en form visar flera noder (t.ex. `vList5`:s underpunkter); presentationspunkter och
+- **Kvar:** (text i former med flera noder gjordes i omgång 9) presentationspunkter och
   egen skala (`custScaleX`/`custScaleY`) för nya noder; SmartArt i grupper.
 
 ## Slumpprov (omgång 8, w-pfuzz)
@@ -1560,3 +1560,54 @@ hamnar i en visningslista i postordning och delar klippbokföringen (`Player::em
 - **Resultat:** jämförelseprovet mot `integ9` (1 124 bilder): ingen bild sämre, två bättre —
   `psconf22-chasing-seconds` bild 14 0,8288 → 0,8340 och `msrc-eko19` bild 18 0,9540 → 0,9541; medel
   0,889520 → 0,889525. `redigera_alla` och `redigera_alla_diagram` är gröna.
+
+## SmartArt med flera noder i en form och duplicera SmartArt (omgång 9)
+
+`edit_smartart.rs`; krokarna i `edit_view.rs` är desamma som i omgång 8 (`commit_text` anropar nu `remap`,
+`text_keys` anropar `key_target`). Duplicering: några rader i `edit_ops::duplicate_shape`.
+
+- **Vilka noder en form visar:** i PowerPoints ritdel punkterna som en `presOf`-koppling till formens
+  presentationspunkt kommer från, i `destOrd`-ordning. En form med en enda punkt som inte är
+  presentationspunktens egen nod (`presAssocID`, t.ex. det enda barnet i `vList5`) räknas som en form med flera
+  noder, så att formens nivå och punkt inte hamnar i datamodellen. Bara noder (och dokumentets punkt) räknas:
+  övergångarnas punkter visas av kopplingar och pilar och redigeras inte. I motorns ritdel står punkterna i attributet
+  `kladdPts` (`Tree::shown_points`: textnodens `presOf`-urval utan textfiltret; bara i minnet). Textnoder utan
+  text och utan form (en ny, tom nod i en layout utan formgeometri) läggs nu ut som osynliga former sist i
+  ritordningen, utan stil, så att de går att hitta och skriva i; utseendet ändras inte.
+- **Stycken → noder:** `prepare` går igenom formens noder; en nod med text (som motorns `Model::text`) har lika
+  många stycken som sin `dgm:t`, och texten måste vara densamma som formens stycken, annars redigeras formen inte
+  (allt eller inget). Noder utan text visas inte (motorn, oftast PowerPoint) eller som ett tomt stycke (ibland
+  PowerPoint); båda prövas. En ny, tom nod (efter `Enter`) får ett tomt stycke i modellen, med föregående styckes
+  format, och i en form där alla noder saknar text går det som skrivs till den första. Under redigeringen bär `Target::paras` noden för varje stycke; `remap` uppdaterar den vid varje
+  ändring: stycken med samma text före och efter det ändrade behåller sina noder, ändrade stycken får nodernas på
+  samma plats, och nya stycken (`Enter` mitt i ett stycke, inklistrade rader) nodens där de skrevs. Ett
+  sammanslaget stycke (`Backsteg` först i ett stycke) hör till den första noden; den andra blir tom.
+- **Skrivning:** varje nods stycken skrivs till dess `dgm:t` som ren text med nodens egen formatering (stycke-
+  och körningsformat ur nodens tidigare text, inte formens nivå och punkt; utan körningar, som i en ny nod,
+  styckets `endParaRPr`, annars får texten motorns storlek); en nod utan stycken får ett tomt stycke. Hela modellen skrivs till ritdelens `dsp:txBody` som i omgång 8. Formatraden ändrar därför bara den
+  sparade ritdelen i en sådan form (och inget när motorn ritar).
+- **Tangenter** (`key_target`): `Enter` i slutet av nodens sista stycke ger ett syskon efter noden, `Tab`/
+  `Skift+Tab` flyttar noden, `Backsteg`/`Delete` i en nod med ett enda, tomt stycke tar bort den. Efter ändringen
+  hittas noden i motorns ritdel (`target_of`), i egen form eller i en form med flera noder. Dokumentets punkt har
+  ingen förälder: tangenterna gör inget där. Kan motorn inte lägga ut det ändrade diagrammet
+  (`lay_out_frame_with` med den ändrade datamodellen ger `None`) görs ändringen inte och Kladd säger det, eftersom
+  diagrammet annars skulle försvinna när PowerPoints ritdel tas bort; texten går att ändra.
+- **Duplicera** (`Ctrl+D`, `copy_parts`): `duplicate_shape` släpper igenom SmartArt-ramar och anropar
+  `edit_smartart::copy_parts` för kopian. Datamodellen, layouten, snabbformatet och färgerna kopieras med
+  `edit_ops::copy_part` (nya delnamn, delarnas egna relationer följer med) och får nya relationer från bladet med
+  samma typer; kopians `dgm:relIds` pekar på dem. Den sparade ritdelen (`dsp:dataModelExt relId`) kopieras också
+  och kopians `relId` pekar på den nya relationen. `modelId` gäller inom datamodellen och behålls.
+  `smartart::drawing_part_of` tar inte längre bladets enda ritdel som reserv när bladet har flera diagram (efter en
+  ny nod i kopian har bladet bara originalets ritdel kvar, och kopian ska läggas ut av motorn).
+- **Prov** (`edit_smartart_tests.rs`): form med två noder och ritdel (text i rätt nod, `Enter` mitt i ett stycke,
+  ingen nivå eller punkt i datamodellen, ritdel och datamodell med samma text), tom nod som tomt stycke och ett
+  ensamt barn, form med tre noder ur motorn (`Enter`
+  ger ett syskon som går att skriva i, `Backsteg` i den tomma noden, `Tab`), `remap` (ihopslagning, tömt stycke,
+  inklistrade rader) och duplicering (egna delar och relationer, text i kopian, ny nod i kopian rör inte
+  originalets ritdel). Det ignorerade `smartart_alla` redigerar en form med en nod och en med flera i varje
+  diagram, lägger till en nod och skriver i den, och duplicerar varje SmartArt-ram; allt sparas, valideras och
+  öppnas igen: 74 former (22 med flera noder, ingen hoppades över), 4 diagram där motorn inte kan lägga ut det
+  ändrade diagrammet (inga nya noder), 60 duplicerade ramar, inga fel. Jämförelsen mot PowerPoint är oförändrad
+  (de osynliga formerna ritar inget).
+- **Kvar:** formatraden i former med flera noder (bara ritdelen); en sammanslagen nods tomma punkt tas inte bort;
+  presentationspunkter och egen skala för nya noder; SmartArt i grupper.

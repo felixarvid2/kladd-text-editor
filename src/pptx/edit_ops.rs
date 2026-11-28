@@ -475,14 +475,16 @@ pub fn duplicate_shape(txn: &mut Txn, slide: usize, index: usize, id: u32) -> Re
         return Err(t("Formen finns inte längre.").to_owned());
     }
     // Diagram, SmartArt och inbäddade objekt har egna delar som skulle delas av två ramar.
-    let mut shared = false;
+    let (mut shared, mut smart) = (false, false);
     top.walk(&mut |e| {
         if e.name == "a:graphicData" && !e.attr("uri").is_some_and(|u| u.ends_with("/table")) {
-            shared = true;
+            // SmartArt får egna kopior av delarna (`edit_smartart::copy_parts`).
+            smart |= e.attr("uri").is_some_and(|u| u.ends_with("/diagram"));
+            shared |= !e.attr("uri").is_some_and(|u| u.ends_with("/diagram"));
         }
     });
     if shared && chart_rid.is_none() {
-        return Err(t("Diagram, SmartArt och inbäddade objekt kan inte dupliceras än (duplicera hela bilden i stället).").to_owned());
+        return Err(t("Inbäddade objekt kan inte dupliceras än (duplicera hela bilden i stället).").to_owned());
     }
     let mut copy = top.clone();
     renumber(&mut copy, &mut next, &mut HashMap::new());
@@ -520,6 +522,9 @@ pub fn duplicate_shape(txn: &mut Txn, slide: usize, index: usize, id: u32) -> Re
     } else {
         1
     };
+    if smart {
+        super::edit_smartart::copy_parts(txn, &part, ci + 1)?;
+    }
     Ok(index - branch.unwrap_or(0) + n)
 }
 

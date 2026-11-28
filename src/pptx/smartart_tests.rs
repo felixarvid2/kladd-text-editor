@@ -77,7 +77,7 @@ pub(super) fn frame(x: f64, y: f64, w: f64, h: f64) -> String {
 
 /// En datamodell: noder under dokumentet (`(id, text, barn)`); `pres` är extra punkter och
 /// `ext` dokumentets tillägg (t.ex. `dsp:dataModelExt`).
-fn data(nodes: &[(&str, &str, &[(&str, &str)])], pres: &str, ext: &str) -> String {
+pub(super) fn data(nodes: &[(&str, &str, &[(&str, &str)])], pres: &str, ext: &str) -> String {
     let pt = |id: &str, t: &str| format!(r#"<dgm:pt modelId="{id}"><dgm:prSet/><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="sv-SE"/><a:t>{t}</a:t></a:r></a:p></dgm:t></dgm:pt>"#);
     let tr = |id: &str, kind: &str| format!(r#"<dgm:pt modelId="{id}" type="{kind}"><dgm:t><a:bodyPr/><a:p/></dgm:t></dgm:pt>"#);
     let mut pts = String::from(r#"<dgm:pt modelId="doc" type="doc"><dgm:prSet csTypeId="urn:prov/colors"/></dgm:pt>"#);
