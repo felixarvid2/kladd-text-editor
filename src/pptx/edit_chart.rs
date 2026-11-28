@@ -680,3 +680,35 @@ pub fn slides_with_changed_parts(old: &Deck, new: &Deck) -> Vec<usize> {
         })
         .collect()
 }
+
+// ------------------------------------------------------------------------------------- duplicera
+
+/// Kopierar diagramdelen för toppnivåformen `index` (en `p:graphicFrame` med `c:chart`, även i
+/// `mc:AlternateContent`) inför en duplicering: delen kopieras med sina relationer (stil- och färgdelar,
+/// den inbäddade arbetsboken, `themeOverride` och `userShapes` som egna kopior med nya namn; bilder och
+/// externa länkar delas), och bilden får en relation till kopian. Ger (gammalt, nytt) `r:id`, eller `None`
+/// om formen inte är ett diagram.
+pub fn duplicate_chart_part(txn: &mut Txn, slide: usize, index: usize) -> Result<Option<(String, String)>, String> {
+    let deck = txn.deck;
+    let Some(gf) = super::edit_ops::node(deck, slide, index) else { return Ok(None) };
+    let Some(rid) = gf.path(&["a:graphic", "a:graphicData", "c:chart"]).and_then(|c| c.attr("r:id")).map(str::to_owned) else { return Ok(None) };
+    let part = super::edit_ops::slide_part(deck, slide)?;
+    let Some(target) = txn.rels(&part).into_iter().find(|r| r.id == rid && !r.external).map(|r| r.target).filter(|t| txn.exists(t)) else { return Ok(None) };
+    let mut map = std::collections::HashMap::new();
+    let new = super::edit_ops::copy_part(txn, &target, &mut map)?;
+    let new_id = txn.add_rel(&part, "chart", &new)?;
+    Ok(Some((rid, new_id)))
+}
+
+/// Låter kopians `c:chart` (alla grenar) peka på den nya relationen.
+pub fn point_chart(copy: &mut XElem, old: &str, new: &str) {
+    let mut fix = |e: &mut XElem| {
+        if e.name == "c:chart" && e.attr("r:id").as_deref() == Some(old) {
+            if let Some(q) = e.attrs.iter().find(|a| a.name == "r:id").map(|a| a.qname.clone()) {
+                e.set_attr(&q, new);
+            }
+        }
+    };
+    fix(copy);
+    copy.walk_mut(&mut fix);
+}

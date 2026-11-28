@@ -19,7 +19,7 @@ const THEME: &str = r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawi
 <a:fmtScheme name="Prov"><a:fillStyleLst/><a:lnStyleLst/><a:effectStyleLst/><a:bgFillStyleLst/></a:fmtScheme></a:themeElements></a:theme>"#;
 
 /// En presentation med en bild (`inner` i formträdet) och extra delar med relationer från bilden.
-fn deck(inner: &str, parts: &[(&str, &str, &[u8])]) -> Vec<u8> {
+pub(super) fn deck(inner: &str, parts: &[(&str, &str, &[u8])]) -> Vec<u8> {
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let opt = zip::write::SimpleFileOptions::default();
     let mut put = |name: &str, data: &[u8]| {

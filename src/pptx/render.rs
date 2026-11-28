@@ -547,7 +547,13 @@ impl<'a> Builder<'a> {
         let (font_ref, font_color) = inherit::style_font(&self.sheets, style);
         let env = TextEnv { sheets: &self.sheets, lists, font_ref, font_color, font_scale: bp.font_scale, slide_no: self.slide_no };
         let fr = richtext::frame(&env, body, &bp);
+        let start = self.scene.items.len();
         self.place_text(&fr, &bp, f, rect);
+        // WordArt-förvrängning och 3D-text (`warp.rs`).
+        if bodies.iter().any(|n| n.child("a:prstTxWarp").is_some() || n.child("a:sp3d").is_some()) {
+            let box_t = Affine::translate(rect.0, rect.1).then(&text_affine(f, 0.0));
+            super::warp::apply(self, &bodies, f, rect, &box_t, start);
+        }
     }
 
     /// Lägger ut en textram i rektangeln `rect` (lokala koordinater) i formen `f`.

@@ -462,6 +462,8 @@ fn renumber(e: &mut XElem, next: &mut i64, map: &mut HashMap<String, String>) {
 /// Duplicerar formen (förskjuten 0,25 tum) och ger kopians läge i ritmodellen.
 pub fn duplicate_shape(txn: &mut Txn, slide: usize, index: usize, id: u32) -> Result<usize, String> {
     let part = slide_part(txn.deck, slide)?;
+    // Diagram: diagramdelen kopieras med stil, färger och arbetsbok (`edit_chart.rs`); kopian pekar på den.
+    let chart_rid = super::edit_chart::duplicate_chart_part(txn, slide, index)?;
     let doc = txn.doc(&part)?;
     let scope = doc.root_scope();
     let snapshot = doc.clone();
@@ -479,11 +481,14 @@ pub fn duplicate_shape(txn: &mut Txn, slide: usize, index: usize, id: u32) -> Re
             shared = true;
         }
     });
-    if shared {
+    if shared && chart_rid.is_none() {
         return Err(t("Diagram, SmartArt och inbäddade objekt kan inte dupliceras än (duplicera hela bilden i stället).").to_owned());
     }
     let mut copy = top.clone();
     renumber(&mut copy, &mut next, &mut HashMap::new());
+    if let Some((old, new)) = &chart_rid {
+        super::edit_chart::point_chart(&mut copy, old, new);
+    }
     const STEP: i64 = 228_600;
     let shift = |e: &mut XElem| {
         let xfrm = match e.local() {
@@ -800,7 +805,7 @@ pub fn new_slide(txn: &mut Txn, after: Option<usize>, layout: usize) -> Result<u
 const SHARED: &[&str] = &["slideLayout", "slideMaster", "notesMaster", "image", "hyperlink", "slide", "media", "video", "audio", "theme", "font", "customXml"];
 
 /// Kopierar en del med dess relationer (rekursivt; delade mål pekas på). Ger den nya delens namn.
-fn copy_part(txn: &mut Txn, part: &str, map: &mut HashMap<String, String>) -> Result<String, String> {
+pub(super) fn copy_part(txn: &mut Txn, part: &str, map: &mut HashMap<String, String>) -> Result<String, String> {
     if let Some(n) = map.get(part) {
         return Ok(n.clone());
     }

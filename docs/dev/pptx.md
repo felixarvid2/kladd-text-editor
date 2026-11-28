@@ -173,7 +173,7 @@ ersättningstypsnitt). LibreOffice 24.2 är renderad i samma behållare och har 
 Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
 
 - **Redigering:** gjord i omgång 3 och 5 (se *Redigering och sparande* och avsnitten för omgång 5 nedan). Kvar:
-  text i SmartArt-former som visar flera noder (se *Redigera SmartArt-text*) och i tabeller i grupper; `spAutoFit` i grupper; duplicera diagram/SmartArt som enskilda former;
+  text i SmartArt-former som visar flera noder (se *Redigera SmartArt-text*) och i tabeller i grupper; `spAutoFit` i grupper; duplicera SmartArt som enskild form (diagram: omgång 9);
   diagramdata: flernivåkategorier skrivs som en nivå, bubbelstorlekar och diagramtypen ändras inte (se
   *Redigera diagramdata*);
   marginaler, avstånd före/efter, radavstånd i punkter och andra numreringsscheman i formatraden; markering över flera tabellceller;
@@ -192,7 +192,7 @@ Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
   i `DrawDriverString`, ändpilar (se *EMF+*).
 - **Tabeller:** lodrät text i celler låter inte raden växa; några val är inte prövade mot referensbilder (se
   avsnittet).
-- **Effekter:** oskärpa i spegling; tunna vikter, inre skugga och mjuka kanter i PDF:en; 3D-text (`sp3d` på
+- **Effekter:** oskärpa i spegling; tunna vikter, inre skugga och mjuka kanter i PDF:en; 3D-text i fler fall (`sp3d` på
   `a:bodyPr`), perspektiv och extrudering bortom en enkel affin förvrängning (se *3D i diagram och former*).
 - **SmartArt:** layoutmotorn (se *SmartArt-layout (omgång 3)* och *SmartArt: hierarkier och böjda kopplingar
   (omgång 5)*) används bara när ritdelen saknas eller är tom. Saknas: rutor som växer med texten när texten
@@ -203,7 +203,7 @@ Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
   släktträdet sämre och togs bort) och böjda kopplingar utan `…srcNode`-namn (`VerticalCurvedList`).
 - **Fyllningar:** `rotWithShape` för linjära övertoningar; stoppordningen i banövertoningar är inte verifierad
   (diagrambakgrunden i `msrc-eko19` blir för ljus); bildeffekterna `lum` m.fl. (`duotone` gjordes i omgång 5)
-- **Text:** `fontAlgn`, `buBlip`, WordArt (`prstTxWarp`), bindestreck, `buChar` med flera tecken (owasp-2010-es).
+- **Text:** `fontAlgn`, `buBlip`, WordArt (`prstTxWarp`: gjort i omgång 9 men utan referensbilder), bindestreck, `buChar` med flera tecken (owasp-2010-es).
 - **Typsnitt:** utan Microsofts typsnitt ligger Verdana-presentationerna ~0,05 lägre i jämförelsen (mätt i omgång 7);
   PowerPoints extra krympning utöver filens `fontScale` (cppcon20 bild 33) är oförklarad (se *Textkrympning och
   typsnittsmått (omgång 7, w-pfid3)*).
@@ -1526,3 +1526,37 @@ hamnar i en visningslista i postordning och delar klippbokföringen (`Player::em
 - **Kvar:** streckade penslar som riktiga mönster (idag en blandfärg), `OffsetClip`, förening/xor/exkludera av
   godtyckliga regioner (kräver polygonalgebra), ändpilar och sammansatta linjer, bildattribut (färgnycklar, gamma),
   effekter, vågrät/lodrät text i `StringFormat`, `StrokeFillPath`/Terminal Services-poster.
+
+## Duplicera diagram, WordArt-förvrängning och 3D-text (omgång 9)
+
+- **Duplicera diagram** (`Ctrl+D`, `edit_chart::duplicate_chart_part`, krok i `edit_ops::duplicate_shape`): en
+  `p:graphicFrame` med `c:chart` (även i `mc:AlternateContent`) kopieras med en egen diagramdel. Delen kopieras med
+  `copy_part` (samma som när en bild dupliceras): relationerna till stil- och färgdelarna (`chartStyle`,
+  `chartColorStyle`), den inbäddade arbetsboken (`package`), `themeOverride` och `userShapes` blir egna kopior
+  med nya namn (`chart2.xml`, `style2.xml`, `Microsoft_Excel_Worksheet1.xlsx` …) och innehållstyper, bilder och
+  externa länkar delas. Bilden får en ny relation och kopians `c:chart/@r:id` pekar på den. SmartArt och
+  inbäddade objekt dupliceras fortfarande inte som enskilda former.
+- **WordArt** (`warp.rs`, krok i `render.rs::text_body`): `a:bodyPr/a:prstTxWarp` med ECMA-376:s
+  `presetTextWarpDefinitions.xml` (40 förvrängningar, oförändrad fil i `geom/` med Ecmas notis i
+  `geom/NOTICE.md`; POI har ingen sådan fil). Banorna utvärderas med formernas formelmotor i textrutans storlek
+  med `prstTxWarp/a:avLst`. Glyfernas konturer (`raster::glyph_path`) flyttas till textrutans koordinater,
+  plattas ut (kurvor i 8 steg, långa linjer delade i 1/120 av textens storlek) och avbildas punkt för punkt:
+  - två eller fler banor: textens omslutande rektangel fyller höljet (övre och nedre bana; fler banor stegvis
+    uppifrån och ned);
+  - en bana: textens överkant hänger från banan när rutans mitt ligger under den (`textArchUp`), annars är banan
+    baslinjen (`textArchDown`); bokstäverna läggs ut längs banans längd och höjden längs normalen.
+  Glyferna blir fyllda banor (fetstil, kontur, understrykningar förvrängs med), och glyfkörningen står kvar
+  osynlig så att sökningen och PDF:ens textlager har texten. Mått mot PowerPoint saknas: ingen verklig WordArt
+  finns i materialet (se omgång 6); typsnittsstorleken hålls för banor och sträcks för höljen, vilket kan skilja
+  från PowerPoint för texter som inte fyller rutan.
+- **3D-text:** `a:bodyPr/a:scene3d` + `a:sp3d` ger samma effekter som på former (`bevel::effects_for`): fasning
+  framifrån, kontur och kameror med extrudering, ritade i ett lager över textens glyfer (även efter en
+  förvrängning). PDF: fasningen som rasteröverlägg, kameror som rasterbild (som former).
+- **Prov:** `warp.rs` (alla 40 förvrängningar ger en avbildning, `textPlain` är identiteten, `textInflate`
+  pöser, `textArchUp`/`textArchDown` hänger/står, utplattning och avbildning av banor, en egen presentation
+  med åtta förvrängningar och två 3D-texter genom hela ritvägen till raster och PDF, bågtextens bokstäver
+  följer bågen), `edit_chart_tests.rs` (duplicerat diagram: egna delar för diagram, stil, färger och
+  arbetsbok, `validate`, kopians data ändras utan att originalet eller dess arbetsbok ändras).
+- **Resultat:** jämförelseprovet mot `integ9` (1 124 bilder): ingen bild sämre, två bättre —
+  `psconf22-chasing-seconds` bild 14 0,8288 → 0,8340 och `msrc-eko19` bild 18 0,9540 → 0,9541; medel
+  0,889520 → 0,889525. `redigera_alla` och `redigera_alla_diagram` är gröna.

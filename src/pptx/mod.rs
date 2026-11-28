@@ -111,6 +111,8 @@ mod edit_smartart_tests;
 // Omgång 8, slumpprov (w-pfuzz).
 #[cfg(test)]
 mod fuzz_tests;
+// Omgång 9, WordArt-förvrängning och 3D-text (w-pchart3).
+pub mod warp;
 
 pub use model::Deck;
 
