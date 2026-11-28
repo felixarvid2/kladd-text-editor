@@ -11,6 +11,10 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 - **PowerPoint: duplicera diagram, WordArt-förvrängning och 3D-text.** `Ctrl+D` på ett diagram i redigeringsläget gör en kopia med egen diagramdel, egna stil- och färgdelar och egen inbäddad Excel-arbetsbok, så att kopians data kan ändras för sig. WordArt-text med förvrängning (båge, våg, uppblåst, cirkel och PowerPoints alla 40 förinställda former) ritas med bokstäverna förvrängda längs formen, och text med 3D-format får fasning och djup som former. Se `docs/dev/pptx.md`.
 - **PowerPoint: SmartArt med flera noder i en form, och duplicera SmartArt.** Text i former som visar flera noder (t.ex. underpunkterna i layouten `vList5`) kan redigeras: varje stycke hör till sin nod, och `Enter` sist i en nod lägger till ett syskon, `Tab`/`Skift+Tab` flyttar noden och `Backsteg` i en tom nod tar bort den, som för noder i egna former. En SmartArt-ram kan dupliceras med `Ctrl+D`: kopian får egna kopior av diagrammets delar (data, layout, snabbformat, färger och PowerPoints sparade ritning) och kan ändras för sig. Se `docs/dev/pptx.md`.
 
+### Rättat
+
+- **Word och ODT: ändrar du en text tappas inte längre språk, typsnittsdetaljer och interna länkar, och ODT behåller sina inställningar.** I ett .docx-stycke där bara texten ändrats (ingen ny fetstil, länk eller liknande) lagas originalstycket i stället för att skrivas om från Markdown: körningarnas språk (`w:lang`), typsnittsdetaljer (`w:rFonts`), teckenformatmallar, interna länkar (`w:anchor`), ritningar, bokmärken och kommentarsområden består, och ny text hamnar i körningen den skrevs i och ärver dess format. Ett avsnitts slut som måste skrivas från grunden (ny text sist i ett avsnitt) behåller originalets typ, spalter och rutnät. En .odt behåller `settings.xml`, `manifest.rdf`, miniatyren och verktygsfältskonfigurationen (`Configurations2/`) vid sparning, med rätta poster i manifestet. Se `docs/dev/korpus.md`.
+
 ## [2.18.0] – 2026-11-28
 
 ### Rättat

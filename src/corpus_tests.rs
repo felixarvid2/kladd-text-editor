@@ -278,7 +278,7 @@ fn save_doc(kind: Kind, md: &str, o: &Opened) -> Result<Vec<u8>, String> {
     let resolve = |src: &str| crate::doc::resolve_image(src, Path::new("."), &o.images);
     let r = guarded(|| match kind {
         Kind::Docx => crate::docx::write(md, "Korpus", &resolve, o.source.as_ref()),
-        Kind::Odt => crate::odt::write(md, "Korpus", &resolve),
+        Kind::Odt => crate::odt::write_keep(md, "Korpus", &resolve, o.source.as_ref()),
     })?;
     r.map(|w| w.bytes)
 }

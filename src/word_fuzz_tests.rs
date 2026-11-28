@@ -70,7 +70,7 @@ struct Opened {
 fn open(kind: Kind, bytes: &[u8]) -> Result<Opened, String> {
     match kind {
         Kind::Docx => crate::docx::read(bytes).map(|l| Opened { markdown: l.markdown, images: l.images, dropped: l.dropped, source: l.source }),
-        Kind::Odt => crate::odt::read(bytes).map(|l| Opened { markdown: l.markdown, images: l.images, dropped: l.dropped, source: None }),
+        Kind::Odt => crate::odt::read(bytes).map(|l| Opened { markdown: l.markdown, images: l.images, dropped: l.dropped, source: l.source }),
     }
 }
 
@@ -78,7 +78,7 @@ fn save(kind: Kind, md: &str, o: &Opened) -> Result<Vec<u8>, String> {
     let resolve = |src: &str| crate::doc::resolve_image(src, Path::new("."), &o.images);
     match kind {
         Kind::Docx => crate::docx::write(md, "Prov", &resolve, o.source.as_ref()).map(|w| w.bytes),
-        Kind::Odt => crate::odt::write(md, "Prov", &resolve).map(|w| w.bytes),
+        Kind::Odt => crate::odt::write_keep(md, "Prov", &resolve, o.source.as_ref()).map(|w| w.bytes),
     }
 }
 
@@ -1083,4 +1083,110 @@ fn word_odt_bilder() {
         }
     }
     println!("{n} bilder saknas");
+}
+
+/// Felsökning: sparar en fil efter den lilla ändringen (`KLADD_PATCH_DEBUG=1` visar varför ett stycke inte lagades).
+#[test]
+#[ignore]
+fn word_en_fil_andring() {
+    let Some(f) = std::env::var_os("KLADD_WORD_FILE") else { return };
+    let bytes = std::fs::read(f).unwrap();
+    let o = open(Kind::Docx, &bytes).unwrap();
+    let edited = with_word_edit(&with_added(&o.markdown));
+    let out = save(Kind::Docx, &edited, &o).unwrap();
+    for (k, v) in losses(&bytes, &out) {
+        println!("förlust {k}: {v}");
+    }
+}
+
+/// Felsökning: skriver `word/document.xml` efter den lilla ändringen (`KLADD_WORD_FILE=fil`).
+#[test]
+#[ignore]
+fn word_en_fil_andring_xml() {
+    let Some(f) = std::env::var_os("KLADD_WORD_FILE") else { return };
+    let bytes = std::fs::read(f).unwrap();
+    let o = open(Kind::Docx, &bytes).unwrap();
+    let edited = with_word_edit(&with_added(&o.markdown));
+    println!("--- md\n{edited}");
+    let out = save(Kind::Docx, &edited, &o).unwrap();
+    let doc = part_str(&out, "word/document.xml");
+    println!("--- xml\n{}", &doc[doc.find("<w:body>").unwrap_or(0)..]);
+}
+
+/// Bevarande 3: i ett stycke som ändras (bara text) består körningarnas språk, typsnittsdetaljer och interna länkar,
+/// och ny text hamnar i körningen den skrevs i och ärver dess format.
+#[test]
+fn textandring_i_stycke_bevarar_lank_sprak_och_typsnitt() {
+    let base = crate::docx::write("x\n", "T", &|_| None, None).unwrap().bytes;
+    let para = r#"<w:p><w:r><w:rPr><w:lang w:val="sv-SE"/></w:rPr><w:t xml:space="preserve">Se </w:t></w:r><w:hyperlink w:anchor="mål" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/><w:rFonts w:eastAsiaTheme="minorEastAsia"/></w:rPr><w:t>länk</w:t></w:r></w:hyperlink><w:r><w:rPr><w:lang w:val="sv-SE"/></w:rPr><w:t xml:space="preserve"> här</w:t></w:r></w:p>"#;
+    let doc = patch_part(&base, "word/document.xml", |x| {
+        let s = x.find("<w:p>").or_else(|| x.find("<w:p ")).unwrap();
+        let e = x[s..].find("</w:p>").unwrap() + s + 6;
+        format!("{}{para}{}", &x[..s], &x[e..])
+    });
+    let l = crate::docx::read(&doc).unwrap();
+    assert!(l.markdown.contains("Se länk här"), "{}", l.markdown);
+    // Ändra mitt i texten, i länken och sist i stycket.
+    for (from, to) in [("Se länk här", "Se nya länk här"), ("Se länk här", "Se länkar här"), ("Se länk här", "Se länk här nu")] {
+        let md = l.markdown.replace(from, to);
+        let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+        let xml = part_str(&out, "word/document.xml");
+        assert!(xml.contains(r#"<w:hyperlink w:anchor="mål" w:history="1">"#), "länken tappades för {to:?}: {xml}");
+        assert!(xml.contains("<w:rFonts w:eastAsiaTheme=\"minorEastAsia\"/>") && xml.matches("<w:lang w:val=\"sv-SE\"/>").count() == 2, "{to:?}: {xml}");
+        assert!(crate::docx::read(&out).unwrap().markdown.contains(to), "{to:?}");
+    }
+    // Ny text i länken stannar i länken.
+    let out = crate::docx::write(&l.markdown.replace("länk här", "länkar här"), "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+    assert!(part_str(&out, "word/document.xml").contains("<w:t>länkar</w:t></w:r></w:hyperlink>"));
+}
+
+/// Bevarande 4: en .odt behåller `settings.xml`, `manifest.rdf`, miniatyren och `Configurations2/` vid sparning, med
+/// rätta poster i `META-INF/manifest.xml` (ingen post utan del och ingen del utan post).
+#[test]
+fn odt_behaller_installningar_metadata_miniatyr_och_verktygsfalt() {
+    let base = crate::odt::write("Hej\n", "T", &|_| None).unwrap().bytes;
+    let mut parts = read_zip(&base).unwrap();
+    let extra: [(&str, &[u8]); 5] = [
+        ("settings.xml", b"<office:document-settings xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\"/>"),
+        ("manifest.rdf", b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>"),
+        ("Thumbnails/thumbnail.png", b"\x89PNG-gammal-miniatyr"),
+        ("Configurations2/accelerator/current.xml", b"<x/>"),
+        ("Configurations2/toolbar/t.xml", b"<y/>"),
+    ];
+    for (n, b) in extra {
+        parts.push((n.to_owned(), b.to_vec()));
+    }
+    let man = parts.iter_mut().find(|(n, _)| n == "META-INF/manifest.xml").unwrap();
+    let m = String::from_utf8(std::mem::take(&mut man.1)).unwrap();
+    let entries = r#"<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="manifest.rdf" manifest:media-type="application/rdf+xml"/><manifest:file-entry manifest:full-path="Thumbnails/thumbnail.png" manifest:media-type="image/png"/><manifest:file-entry manifest:full-path="Configurations2/accelerator/current.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="Configurations2/toolbar/t.xml" manifest:media-type="text/xml"/>"#;
+    man.1 = m.replace("</manifest:manifest>", &format!("{entries}</manifest:manifest>")).into_bytes();
+    let odt = write_zip(&parts);
+    let l = crate::odt::read(&odt).unwrap();
+    let out = crate::odt::write_keep(&l.markdown.replace("Hej", "Hej där"), "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+    let got = parts_map(&out);
+    for (n, b) in extra {
+        assert_eq!(got.get(n).map(Vec::as_slice), Some(b), "{n} följde inte med");
+    }
+    let manifest = String::from_utf8(got["META-INF/manifest.xml"].clone()).unwrap();
+    for n in ["settings.xml", "manifest.rdf", "Thumbnails/thumbnail.png", "Configurations2/toolbar/t.xml"] {
+        assert!(manifest.contains(&format!("manifest:full-path=\"{n}\"")), "{n} saknas i manifestet: {manifest}");
+    }
+    // Varje post i manifestet har en del (utom roten).
+    for p in manifest.split("manifest:full-path=\"").skip(1).filter_map(|s| s.split('"').next()) {
+        assert!(p == "/" || got.contains_key(p) || got.contains_key(&format!("{p}/")), "{p} har ingen del");
+    }
+    assert!(crate::odt::read(&out).unwrap().markdown.contains("Hej där"));
+    // Sparas den som Word används inte delarna.
+    let w = crate::docx::write(&l.markdown, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+    check_saved(Kind::Docx, &w).unwrap();
+}
+
+/// Felsökning (ODT): skriver den oförändrat sparade filen till `KLADD_WORD_OUT`.
+#[test]
+#[ignore]
+fn word_odt_spara_till() {
+    let (Some(f), Some(o)) = (std::env::var_os("KLADD_WORD_FILE"), std::env::var_os("KLADD_WORD_OUT")) else { return };
+    let bytes = std::fs::read(f).unwrap();
+    let op = open(Kind::Odt, &bytes).unwrap();
+    std::fs::write(o, save(Kind::Odt, &op.markdown, &op).unwrap()).unwrap();
 }

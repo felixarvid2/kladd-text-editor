@@ -2371,6 +2371,30 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, String> {
     if pkg.text("META-INF/manifest.xml")?.is_some_and(|m| m.contains("encryption-data")) {
         return Err(crate::i18n::t("Dokumentet är lösenordsskyddat. Öppna det i LibreOffice och spara det utan lösenord.").into());
     }
+    // Delar som Kladd inte skriver själv men låter följa med vid sparning (inställningar, metadata, miniatyr).
+    let keep = {
+        let names: Vec<String> = pkg.zip.file_names().filter(|n| is_kept_part(n)).map(str::to_owned).collect();
+        let (mut parts, mut total) = (Vec::new(), 0usize);
+        for n in &names {
+            if n.ends_with('/') {
+                parts.push((n.clone(), Vec::new()));
+            } else if let Ok(Some(b)) = pkg.bytes(n) {
+                // `manifest.rdf` som pekar på andra delar (`imathoptions.rdf` …) som inte följer med gör att
+                // LibreOffice inte öppnar filen: då lämnas den.
+                if n == "manifest.rdf" && rdf_points_elsewhere(&String::from_utf8_lossy(&b)) {
+                    continue;
+                }
+                total += b.len();
+                if total > 16 * 1024 * 1024 {
+                    break;
+                }
+                parts.push((n.clone(), b));
+            }
+        }
+        let kept: Vec<String> = parts.iter().map(|(n, _)| n.clone()).collect();
+        let entries = pkg.text("META-INF/manifest.xml").ok().flatten().map(|m| kept_manifest_entries(&m, &kept)).unwrap_or_default();
+        (!parts.is_empty()).then(|| crate::docx::Source::for_odt(parts, entries))
+    };
     let content = pkg
         .text("content.xml")?
         .ok_or_else(|| "OpenDocument-filen saknar sitt innehåll (content.xml).".to_owned())?;
@@ -2470,7 +2494,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, String> {
         markdown = format!("{comment}\n\n{markdown}");
     }
     crate::timing::lap("odt: noter, ändringar");
-    let loaded = Loaded { source: None, markdown, images: rd.images, dropped: rd.dropped.list() };
+    let loaded = Loaded { source: keep, markdown, images: rd.images, dropped: rd.dropped.list() };
     // XML-träden är stora i stora dokument och tar tid att riva: det görs i bakgrunden.
     std::thread::spawn(move || drop((croot, sroot)));
     Ok(loaded)
@@ -4493,7 +4517,7 @@ fn meta_xml(title: &str) -> String {
     )
 }
 
-fn manifest_xml(media: &[(String, Vec<u8>, &'static str)]) -> String {
+fn manifest_xml(media: &[(String, Vec<u8>, &'static str)], extra: &[String]) -> String {
     let mut s = format!(
         "{XML_DECL}<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\"><manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.2\" manifest:media-type=\"{MIME}\"/>"
     );
@@ -4503,13 +4527,65 @@ fn manifest_xml(media: &[(String, Vec<u8>, &'static str)]) -> String {
     for (path, _, mime) in media {
         s.push_str(&format!("<manifest:file-entry manifest:full-path=\"{path}\" manifest:media-type=\"{mime}\"/>"));
     }
+    for e in extra {
+        s.push_str(e);
+    }
     s.push_str("</manifest:manifest>");
     s
 }
 
+/// Delar i en .odt som Kladd inte skriver själv men låter följa med: inställningar, metadata, miniatyr och
+/// verktygsfältskonfiguration.
+fn is_kept_part(name: &str) -> bool {
+    name == "settings.xml" || name == "manifest.rdf" || name.starts_with("Thumbnails/") || name.starts_with("Configurations2/")
+}
+
+/// Pekar RDF-filen på delar utöver de Kladd skriver (`rdf:resource="x.rdf"`, `rdf:about="x.xml"` …)?
+fn rdf_points_elsewhere(rdf: &str) -> bool {
+    const OWN: [&str; 5] = ["styles.xml", "content.xml", "meta.xml", "settings.xml", "manifest.rdf"];
+    let mut rest = rdf;
+    while let Some(i) = rest.find("rdf:resource=\"").or_else(|| rest.find("rdf:about=\"")) {
+        let r = &rest[i..];
+        let v = r.split('"').nth(1).unwrap_or("");
+        let part = v.split('#').next().unwrap_or("");
+        if !part.is_empty() && !part.contains("://") && !OWN.contains(&part) && (part.ends_with(".rdf") || part.ends_with(".xml")) {
+            return true;
+        }
+        rest = &r[r.find('"').map_or(1, |q| q + 1)..];
+    }
+    false
+}
+
+/// `META-INF/manifest.xml`-posterna (som de står) för de bevarade delarna.
+fn kept_manifest_entries(manifest: &str, kept: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = manifest;
+    while let Some(i) = rest.find("<manifest:file-entry") {
+        let r = &rest[i..];
+        let Some(e) = r.find('>') else { break };
+        let tag = &r[..=e];
+        let path = tag.split("manifest:full-path=\"").nth(1).and_then(|p| p.split('"').next()).unwrap_or("");
+        // Poster med innehåll (kryptering) följer inte med; bara självstängda.
+        let covers = |k: &String| k.trim_end_matches('/') == path.trim_end_matches('/') || (path.ends_with('/') && k.starts_with(path));
+        if tag.ends_with("/>") && !path.is_empty() && kept.iter().any(covers) {
+            out.push(tag.to_owned());
+        }
+        rest = &r[e + 1..];
+    }
+    out
+}
+
 /// Bygger ett komplett .odt-paket av Markdown-text.
 /// `resolve` hämtar bilddata för en bildkälla (`bild:namn`, en sökväg …).
+#[cfg(test)]
 pub fn write(markdown: &str, title: &str, resolve: &dyn Fn(&str) -> Option<Image>) -> Result<Written, String> {
+    write_keep(markdown, title, resolve, None)
+}
+
+/// Som `write`, men med originalets inställningar, metadata, miniatyr och verktygsfältskonfiguration (`keep` = det
+/// `read` gav som `Loaded::source`).
+pub fn write_keep(markdown: &str, title: &str, resolve: &dyn Fn(&str) -> Option<Image>, keep: Option<&crate::docx::Source>) -> Result<Written, String> {
+    let keep = keep.and_then(|k| k.odt_keep());
     // Spårade ändringar och kommentarer: posterna lyfts ur texten och skrivs som `text:tracked-changes`
     // och `office:annotation`.
     let (stripped, revs, comments) = review::split_records(markdown);
@@ -4551,7 +4627,7 @@ pub fn write(markdown: &str, title: &str, resolve: &dyn Fn(&str) -> Option<Image
         zip.start_file("mimetype", stored).map_err(|e| e.to_string())?;
         zip.write_all(MIME.as_bytes()).map_err(|e| e.to_string())?;
         for (name, text) in [
-            ("META-INF/manifest.xml", manifest_xml(&w.media)),
+            ("META-INF/manifest.xml", manifest_xml(&w.media, keep.map_or(&[][..], |k| k.1))),
             ("content.xml", content),
             ("styles.xml", styles_xml_text.clone()),
             ("meta.xml", meta_xml(title)),
@@ -4562,6 +4638,15 @@ pub fn write(markdown: &str, title: &str, resolve: &dyn Fn(&str) -> Option<Image
         for (path, bytes, _) in w.media.iter().filter(|m| !m.0.ends_with('/')) {
             zip.start_file(path.as_str(), stored).map_err(|e| e.to_string())?;
             zip.write_all(bytes).map_err(|e| e.to_string())?;
+        }
+        // Originalets övriga delar (inställningar, metadata, miniatyr, verktygsfält).
+        for (name, bytes) in keep.map_or(&[][..], |k| k.0) {
+            if name.ends_with('/') {
+                zip.add_directory(name.as_str(), stored).map_err(|e| e.to_string())?;
+            } else {
+                zip.start_file(name.as_str(), deflated).map_err(|e| e.to_string())?;
+                zip.write_all(bytes).map_err(|e| e.to_string())?;
+            }
         }
         zip.finish().map_err(|e| e.to_string())?;
     }
