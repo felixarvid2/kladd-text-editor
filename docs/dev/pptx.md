@@ -187,7 +187,9 @@ Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
   radar och datatabeller finns men saknar referensbilder från PowerPoint (se *Sekundäraxlar, trendlinjer,
   felstaplar, radar och datatabeller*);
   3D-diagrammen utan referensbilder (stapel/linje/yta) är inte kalibrerade (se *3D i diagram och former*).
-- **EMF/WMF:** `ExcludeClipRect`, fler regionoperationer, streckade/mönstrade penslar, `ETO_GLYPH_INDEX`, EMF+.
+- **EMF/WMF:** `ExcludeClipRect`, fler regionoperationer, streckade/mönstrade penslar, `ETO_GLYPH_INDEX`. EMF+: regionerna
+  xor/exkludera/komplement, riktiga streckmönster i penslar, bildattribut och effekter, relativa punkter, glyfnummer
+  i `DrawDriverString`, ändpilar (se *EMF+*).
 - **Tabeller:** lodrät text i celler låter inte raden växa; några val är inte prövade mot referensbilder (se
   avsnittet).
 - **Effekter:** oskärpa i spegling; tunna vikter, inre skugga och mjuka kanter i PDF:en; 3D-text (`sp3d` på
@@ -296,7 +298,7 @@ i formerna.
 `emf/` är en uppspelare för den vanliga delmängden av MS-EMF och MS-WMF, med Apache POI:s `hemf`/`hwmf` som
 förebild för beteendet (se `emf/NOTICE.md`): `records.rs` (EMF), `wmf.rs` (WMF med och utan `Placeable`-huvud),
 `player.rs` (ritytans tillstånd och operationerna), `dib.rs` (bitmappar). `media::metafile` spelar upp filen i
-bildens ram med `a:srcRect` (negativa värden ger luft); ritar uppspelningen inget (bara EMF+) används den
+bildens ram med `a:srcRect` (negativa värden ger luft); ritar uppspelningen inget används den
 största bitmappen eller platshållaren som förut. Bildformens egen fyllning (`p:pic/p:spPr`, inte en ärvd från
 layoutens platshållare) ritas nu bakom bilden
 (`render.rs`, några rader) — metafilerna i `cppcon15-stl-algorithms-mac` är genomskinliga och har en ljus
@@ -312,7 +314,7 @@ fyllning.
   `dx`-listans lägen, justering, vridning, understrykning), `StretchDIBits`/`BitBlt`/`StretchBlt`/
   `SetDIBitsToDevice`/`AlphaBlend` (och `BitBlt` utan källa som fyllning).
 - Inte gjort: regionoperationer utöver snitt/ersätt, `ExcludeClipRect`, streckmönster i penslar, rasteroperationer
-  utöver de vanligaste, text som glyfnummer (`ETO_GLYPH_INDEX`), EMF+.
+  utöver de vanligaste, text som glyfnummer (`ETO_GLYPH_INDEX`). EMF+ ritas av `plus.rs` (se *EMF+*).
 
 ### Resultat mot PowerPoint (diagram och EMF/WMF)
 
@@ -1488,3 +1490,39 @@ snurrar och krymper), `Ripple` (cirkel som breder ut sig), `Fly` (`warp`, `flyth
 och `reveal` som `Pull` (genom svart bara med `thruBlk`). `random` och okända `p14`-element är fortfarande en toning. Provet
 `p14_övergångarna_börjar_med_gamla_bilden` kontrollerar att varje slag vid förloppet 0 visar gamla bilden på sin plats.
 **Kvar:** perspektiv i kub, vändning och prisma; vortex som remsor; ringarnas ringform; riktningen för `shred`/`vortex`/`ripple`.
+
+## EMF+ (omgång 9, w-pemf)
+
+`emf/plus.rs` (uppspelning och ritning) och `emf/plus_obj.rs` (objekten) spelar upp GDI+-posterna i
+`EMR_COMMENT` med signaturen `EMF+` (MS-EMFPLUS) genom samma `Player` som EMF/WMF: EMF+-ritning och GDI-ritning
+hamnar i en visningslista i postordning och delar klippbokföringen (`Player::emit_*`, `set_clips`).
+
+- **Val av väg** (`emf::render_inner`): har filen en `EmfPlusHeader` spelas den först med EMF+. Dubbel fil
+  (`EmfPlusDual`): EMF+ används bara om något ritades och `Outcome::unsupported == 0`, annars den oförändrade
+  EMF-uppspelningen. Fil med bara EMF+: EMF+ ritas alltid. Trasig EMF+ ger aldrig panik, bara reserv.
+- **Dubbla filer:** EMF-posterna mellan EMF+-posterna är kopior av dem och hoppas över, utom de efter `GetDC` fram
+  till nästa EMF+-post (där GDI ritar text m.m.; GDI-klippet sätts från EMF+-klippet i fönstrets början, därefter
+  styr GDI själv). I Office-filerna i materialet ligger nästan all text och många banor i `GetDC`-fönster.
+- **Objekt:** pensel (enfärgad, streck, struktur, linjär och banövertoning med matris, mjuka övergångar och
+  förinställda färger), penna (bredd och enhet, ändar, hörn, streckstil och egna streck, penselns färg), bana
+  (flyttal/16 bitar, längdkodade typer, Bézier, stäng), region (rektangel, bana, tom, oändlig, och/eller),
+  typsnitt, strängformat, bild (rå 32/24/16/8 bitar, PNG/JPEG/GIF via `image`, metafil som spelas upp rekursivt med
+  djupgräns 3). Objekt i flera bitar (`C`-flaggan, total storlek först i varje bit) sätts ihop.
+- **Ritning:** FillRects, DrawRects, FillPolygon, DrawLines, Fill/DrawEllipse, FillPie, DrawPie, DrawArc,
+  FillRegion (en bana), FillPath, DrawPath, Fill/DrawClosedCurve, DrawCurve (kardinal spline → Bézier), DrawBeziers,
+  DrawImage, DrawImagePoints, DrawString (justering, radbrytning, understrykning), DrawDriverString (med
+  `CmapLookup`), Clear.
+- **Tillstånd:** Set/Reset/Multiply/Translate/Scale/RotateWorldTransform (före eller efter), SetPageTransform
+  (enhet och skala; `LogicalDpi` ur huvudet), Save/Restore och Begin/EndContainer per stackindex, SetClipRect/Path/
+  Region (ersätt, snitt, förening av två banor), ResetClip.
+- **Mappning:** enhetens bildpunkter → samma `Mapping::Emf` som GDI (huvudets enhet och `rclFrame`). På de dubbla
+  filerna i materialet ligger EMF+ och EMF-reservens begränsningsrutor inom 1–2 bildpunkter från varandra.
+- **Räknas som ofullständigt** (`unsupported`, ger EMF-reserv i dubbla filer): okänd posttyp, trasigt eller saknat
+  objekt, relativa punkter, region xor/exkludera/komplement (approximeras), `DrawDriverString` med glyfnummer.
+  Ignoreras utan följder: kantutjämning, textläge, interpolation, sammansättningsläge, bildattribut, effekter.
+- **Material:** 30 av PowerPoint-filerna i nedladdningsmaterialet har EMF+ (26 olika), alla dubbla; inga
+  "bara EMF+". Proven med bara EMF+ bygger därför på handbyggda fixturer (`emf/plus_tests.rs`: poster → förväntade
+  element, dubbla filer med och utan `GetDC`, reserv vid okänd post, trasiga och avkortade poster).
+- **Kvar:** streckade penslar som riktiga mönster (idag en blandfärg), `OffsetClip`, förening/xor/exkludera av
+  godtyckliga regioner (kräver polygonalgebra), ändpilar och sammansatta linjer, bildattribut (färgnycklar, gamma),
+  effekter, vågrät/lodrät text i `StringFormat`, `StrokeFillPath`/Terminal Services-poster.

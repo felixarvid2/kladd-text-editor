@@ -87,9 +87,15 @@ pub enum Obj {
 
 /// En klippbana med ett id (för att jämföra klipplistor billigt).
 #[derive(Clone, Debug)]
-struct Clip {
+pub struct Clip {
     id: u32,
-    path: Path,
+    path: Arc<Path>,
+}
+
+impl Clip {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 /// Ritytans tillstånd (det som `SaveDC`/`RestoreDC` sparar).
@@ -245,7 +251,7 @@ impl<'f> Player<'f> {
     }
 
     /// Enhet → bild.
-    fn device(&self) -> Affine {
+    pub fn device(&self) -> Affine {
         match self.mapping {
             Mapping::Emf { mm100, frame } => {
                 let (l, t, r, b) = frame;
@@ -351,7 +357,16 @@ impl<'f> Player<'f> {
     fn new_clip(&mut self, path: Path) -> Clip {
         let id = self.next_clip;
         self.next_clip += 1;
-        Clip { id, path }
+        Clip { id, path: Arc::new(path) }
+    }
+
+    pub fn set_clips(&mut self, clips: Vec<Clip>) {
+        self.dc.clips = clips;
+    }
+
+    /// Ett klipp av en bana i bildkoordinater (för EMF+:s klippregioner).
+    pub fn make_clip(&mut self, path: Path) -> Clip {
+        self.new_clip(path)
     }
 
     /// Snittar klippningen med en bana i bildkoordinater.
@@ -385,7 +400,7 @@ impl<'f> Player<'f> {
         }
         self.emitted.truncate(common);
         for c in &self.dc.clips[common..] {
-            self.items.push(Item::PushClip { path: c.path.clone() });
+            self.items.push(Item::PushClip { path: (*c.path).clone() });
             self.emitted.push(c.id);
         }
     }
@@ -701,6 +716,56 @@ impl<'f> Player<'f> {
             // RGN_AND (och övriga som snitt: närmast utan regionlogik).
             _ => self.clip_intersect(p),
         }
+    }
+
+    // ---- Färdiga element (EMF+ ritar med egna färger, övertoningar och bilder) ----
+
+    /// Lägger ett färdigt fyllt element i listan (efter klippsynkroniseringen).
+    pub fn emit_fill(&mut self, path: Path, paint: Paint, even_odd: bool) {
+        if path.is_empty() {
+            return;
+        }
+        self.sync_clips();
+        self.items.push(Item::Fill { path, paint, even_odd });
+        self.drawn += 1;
+    }
+
+    pub fn emit_stroke(&mut self, path: Path, stroke: Stroke) {
+        if path.is_empty() {
+            return;
+        }
+        self.sync_clips();
+        self.items.push(Item::Stroke { path, stroke });
+        self.drawn += 1;
+    }
+
+    /// Lägger vilka element som helst (bilder, text, inbäddade metafiler) efter klippsynkroniseringen.
+    pub fn emit_items(&mut self, items: Vec<Item>) {
+        if items.is_empty() {
+            return;
+        }
+        self.sync_clips();
+        self.items.extend(items);
+        self.drawn += 1;
+    }
+
+    /// Hela bildens ram som bana (för `Clear`).
+    pub fn full_frame_path(&self) -> Path {
+        let mut p = Path::default();
+        for (i, &(x, y)) in [(0.0, 0.0), (self.frame_w, 0.0), (self.frame_w, self.frame_h), (0.0, self.frame_h)].iter().enumerate() {
+            let (x, y) = self.frame_t.apply(x, y);
+            if i == 0 {
+                p.move_to(x, y)
+            } else {
+                p.line_to(x, y)
+            }
+        }
+        p.close();
+        p
+    }
+
+    pub fn fonts(&self) -> &'f FontBook {
+        self.fonts
     }
 
     // ---- Bilder ----

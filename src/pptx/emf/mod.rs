@@ -2,14 +2,21 @@
 //!
 //! `render` känner igen formatet (EMF-huvud, WMF med eller utan `Placeable`-huvud), spelar upp
 //! posterna (`records.rs`/`wmf.rs`) med uppspelaren i `player.rs` och ger `Scene`-element i
-//! bildkoordinater. EMF+ (i `GdiComment`) ignoreras: PowerPoints och Offices dubbla filer har alltid
-//! EMF-reserven. Skrivet efter MS-EMF/MS-WMF med Apache POI:s `hemf`/`hwmf` som förebild för
-//! beteendet (Apache-2.0, se `NOTICE.md`).
+//! bildkoordinater. EMF+ (GDI+-poster i `GdiComment`, `plus.rs`) ritas när filen har en EMF+-rubrik:
+//! i en dubbel fil väljs EMF+ bara om allt gick att rita, annars används EMF-reserven; en fil med
+//! bara EMF+ ritas alltid med EMF+. Skrivet efter MS-EMF/MS-WMF/MS-EMFPLUS med Apache POI:s
+//! `hemf`/`hwmf` som förebild för beteendet (Apache-2.0, se `NOTICE.md`).
 
 pub mod dib;
 pub mod player;
+pub mod plus;
+pub mod plus_obj;
+#[cfg(test)]
+mod plus_tests;
 pub mod records;
 pub mod wmf;
+
+use std::cell::Cell;
 
 use super::fonts::FontBook;
 use super::scene::{Affine, Item};
@@ -17,8 +24,38 @@ use super::scene::{Affine, Item};
 /// Spelar upp en EMF/WMF i ramen `t` (enhetsramen 0..w × 0..h punkter → bild). `None` om filen
 /// inte kan läsas eller inte ritar något (t.ex. bara EMF+).
 pub fn render(bytes: &[u8], t: Affine, w: f32, h: f32, fonts: &FontBook) -> Option<Vec<Item>> {
+    render_nested(bytes, t, w, h, fonts)
+}
+
+thread_local! {
+    /// Hur djupt metafiler ligger inbäddade i varandra (en EMF+-bild kan innehålla en metafil).
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Som `render`, men räknar nästlingsdjupet så att en inbäddad metafil inte kan nästla obegränsat.
+pub(crate) fn render_nested(bytes: &[u8], t: Affine, w: f32, h: f32, fonts: &FontBook) -> Option<Vec<Item>> {
+    if DEPTH.with(|d| d.get()) >= 3 {
+        return None;
+    }
+    DEPTH.with(|d| d.set(d.get() + 1));
+    let out = render_inner(bytes, t, w, h, fonts);
+    DEPTH.with(|d| d.set(d.get() - 1));
+    out
+}
+
+fn render_inner(bytes: &[u8], t: Affine, w: f32, h: f32, fonts: &FontBook) -> Option<Vec<Item>> {
     let (items, drawn) = if let Some(hdr) = records::header(bytes) {
-        let mut p = player::Player::new(fonts, t, w, h, records::mapping(&hdr));
+        let mapping = records::mapping(&hdr);
+        if plus::has_plus(bytes) {
+            let mut p = player::Player::new(fonts, t, w, h, mapping);
+            let out = plus::play(bytes, &mut p);
+            let (items, drawn) = p.finish();
+            // Dubbla filer: EMF+ bara när allt gick att rita (EMF-reserven är då likvärdig eller sämre).
+            if drawn > 0 && (out.unsupported == 0 || !out.dual) {
+                return Some(items);
+            }
+        }
+        let mut p = player::Player::new(fonts, t, w, h, mapping);
         records::play(bytes, &mut p);
         p.finish()
     } else {
