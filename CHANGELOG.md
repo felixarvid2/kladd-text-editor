@@ -4,6 +4,10 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+### Nytt
+
+- **PowerPoint: morph ord för ord och tecken för tecken, och PowerPoint 2010:s övergångar.** `Morph` med *Ord* eller *Tecken* (`byWord`/`byChar`) flyttar de ord eller tecken i en text som finns på båda bilderna till sina nya platser (längsta gemensamma följd), medan nya tonas in och borttagna ut; paren ritas intill varandra så att en bakgrund som paras inte lägger sig över formerna ovanför. PowerPoint 2010:s övergångar får egna utseenden i stället för en toning: vänd (*Flip*, *Switch*), kub (*Cube*, *Box*, *Prism*), galleri (*Gallery*, *Conveyor*, *Ferris*), vaxkaka och glitter (*Honeycomb*, *Glitter*), remsor (*Shred*), blixt (*Flash*), virvel (*Vortex*), ringar (*Ripple*), flygning (*Warp*, *Fly through*) och riktig avtäckning (*Reveal*, genom svart om filen säger det). Se `docs/dev/pptx.md`.
+
 ## [2.18.0] – 2026-11-28
 
 ### Rättat

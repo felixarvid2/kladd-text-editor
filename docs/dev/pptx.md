@@ -651,7 +651,7 @@ Presentationen kan ändras i redigeringsläget och sparas källbevarande. Module
 - **Referensmaterialet:** 257 bilder har övergångar (toning 147, genom svart/`p14:reveal` 81, torka 18, push 11) och
   614 klick-steg; alla 1 081 mål hittas i visningslistan (`anim_layers::tests::referensmaterialets_animeringar`,
   ignorerat, `KLADD_PPTX_REFS`).
-- **Kvar:** `p14`-övergångarnas egna utseenden (virvel, glitter …), riktiga färgbyten i betoningar (kräver
+- **Kvar:** `p14`-övergångarnas riktiga 3D (kub, vändning och prisma är 2D-approximationer), riktiga färgbyten i betoningar (kräver
   omrendering), val av skärm. (Morph, `iterate`, utlösare och ljud/video gjordes i omgång 4.)
 
 ## 3D i diagram och former (omgång 3)
@@ -1465,3 +1465,26 @@ ogiltig UTF-8 lästes av ritningen (mild tolk) men inte av redigeringens källbe
 bild) kopierade ett diagram utan relationer och `r:id` pekade på ingenting. `Txn::raw_rels` faller nu tillbaka på den
 milda tolken. Diagram-, arbetsboks-, SmartArt- och säkerhetskopieringsstegen gav inga paniker, hängningar eller ogiltiga
 filer. Provets `validate` returnerar nu ett fel för en trasig zip-post i stället för att panika.
+
+## Morph ord för ord och p14-övergångar (omgång 9)
+
+**`byWord` och `byChar`** (`morph.rs`): för par av former (`pair`) vars texter skiljer sig delas texten i delar med
+`anim_layers::split_units` (samma `ch`/`word` som `p:iterate`; `unit_scopes` väljer formerna, bara former och textrutor).
+Delarnas texter tas ur glyfkörningarna (`unit_texts`, numrerade som `piece_layers` för hela formens text), jämförs som
+tecken eller ord utan blanksteg efter, och paras med längsta gemensamma följd (`lcs`). Ett par av delar flyttas från sin
+plats på den gamla bilden till sin på den nya (som formpar, samma alfa), övriga delar följer formen och tonas ut respektive
+in, och formen utan texten (`LayerKind::Rest`) flyttas som ett vanligt par. Former som vrids, saknar delning (fler än 600 delar)
+eller vars texter är lika flyttas som hela objekt. `Op::part` (`Part::Whole`/`Rest`/`Unit`) väljer lager.
+Paren ritas nu intill varandra (`Plan::merged_order`: den gamla formen och den nya i samma lista) när paren ligger i samma
+ordning på båda bilderna, så att en bakgrund som paras inte lägger sig över paren ovanför; annars ligger hela den gamla
+bilden under hela den nya som förut. Ändpunkterna är exakta i båda fallen (provas, och för alla 65 morph-övergångar i
+materialet med alla tre sätten).
+
+**p14-övergångar** (`transition.rs`, 2D-approximationer som bitar med affina avbildningar): `Kind::Flip` (`flip`, `switch`:
+bladet vänds runt en lodrät eller vågrät axel), `Cube` (`cube`, `box`, `prism`: två sidor av en kub som pressas ihop),
+`Gallery` (`gallery`, `conveyor`, `ferris`: push med krympning), `Cells` (`honeycomb` sexhörningar, `glitter` romber, som växer
+fram i slumpad ordning), `Shred` (remsor som glider upp och ned), `Flash` (genom vitt, `Layer::White`), `Vortex` (gamla bilden
+snurrar och krymper), `Ripple` (cirkel som breder ut sig), `Fly` (`warp`, `flythrough`: gamla bilden flyger mot betraktaren)
+och `reveal` som `Pull` (genom svart bara med `thruBlk`). `random` och okända `p14`-element är fortfarande en toning. Provet
+`p14_övergångarna_börjar_med_gamla_bilden` kontrollerar att varje slag vid förloppet 0 visar gamla bilden på sin plats.
+**Kvar:** perspektiv i kub, vändning och prisma; vortex som remsor; ringarnas ringform; riktningen för `shred`/`vortex`/`ripple`.
