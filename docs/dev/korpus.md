@@ -116,3 +116,53 @@ flerbytetecken-fel hittades med sökning i `docx.rs` (fältinstruktioner) och r�
   från originalets på fler ställen än den skrivna ändringen (nu krävs att den plana skillnaden är exakt Markdown-
   ändringen); (2) `w:after` på 10^31 twips hängde sidlayouten (mått begränsade till 31 680 twips).
   Resultat: 4 200 fall (seed 61–66) utan fel; före rättelserna 3 lagningsfel och 1 hängning på 4 200 fall.
+
+### Omgång 10: formatändringar, tabellceller, fält och spårade ändringar i den körningsbevarande lagningen (`docx_runs.rs`)
+
+- **Teckenformat (fetstil, kursiv, understrykning, genomstrykning, kod).** En ändring där Markdown-raden får `**`, `*`, `_`,
+  `~~`, `<u>`/`</u>` eller backtick lagas nu i originalets körningar. Det gamla stycket skrivs ur sin Markdown av samma
+  skrivare som det nya (`docx::old_para_xml`, `old_made`), och skillnaden mellan dem per tecken (inte originalets `w:rPr`)
+  avgör vilka format som växlas. Det är nödvändigt: fetstil kan komma från en teckenmall (`Strong`) eller styckemallen,
+  så ett avslaget format skrivs som uttryckligt `<w:b w:val="0"/>` (`<w:u w:val="none"/>`) och alla element som sätter det
+  (`w:b` + `w:bCs`, `w:i` + `w:iCs`, `w:strike` + `w:dstrike`) får samma värde, eftersom läsaren låter det sista gälla.
+  Körningen delas vid områdets gränser (`reconcile`), övriga egenskaper (`w:lang`, `w:rFonts`, färg …) består och elementen
+  hamnar i schemats ordning. Kod: `CodeChar` läggs bara till i en körning utan annan teckenmall och tas bara bort om den är
+  den enda. Ny text som skrivs intill fetstil ärver den inte längre (jämförelsen av gammal och ny Markdown ser det).
+  Faller tillbaka: HTML annat än `<u>`, länkar, bilder, rubrikceller (där Kladd lägger fetstilen själv), körningar med
+  spårad formatändring (`w:rPrChange`) och stycken med fotnotsreferenser (etiketten `[^]` ger ingen gammal text för
+  jämförelsen i alla fall: se `old_para_xml`).
+- **Tabellceller (`docx_runs::patch_table`).** Ändras Markdown-tabellen i exakt en cell (samma form, samma avgränsarrad)
+  och originaltabellen är enkel (ingen nästlad tabell, `gridSpan`, `vMerge`, innehållskontroll eller spårad ändring,
+  varje cell ett enda `w:p`) lagas cellens stycke med samma metod; övriga celler, rader och `w:tblPr` lämnas orörda, så
+  skuggning, ramar, bredder och radhöjder består. Rubrikraden: bara text (formatändringar där skrivs om). Två ändrade
+  celler eller ändrad form skrivs om som förut.
+- **Fotnotsreferenser och enkla fält.** `w:footnoteReference`/`w:endnoteReference` är oredigerbara platshållare i den
+  plana texten (som ritningar) och `w:fldSimple` räknas som start- och slutmarkör (Kladds två markörer) runt resultatet.
+  `write_patched` kräver lika många referenser i originalet och texten och knyter dem till originalets id (`bound`), så
+  noterna behåller id och text.
+- **Spårade ändringar.** `w:ins`/`w:del`/`w:moveFrom`/`w:moveTo` är genomskinliga i den plana texten men text i dem rörs
+  aldrig, och ny text intill dem skrivs om (oklart om den hör hemma i eller utanför). Med spårning på skriver Kladd
+  ändringar som `<ins data-k>`/`<del data-k>` i Markdown: det är HTML i ändringen och faller tillbaka som förut.
+- **Rättelser i den gamla lagningen.** (1) Ny text mitt i en körning hamnade sist i den och lagningen avslogs (gav alltid
+  fallback); nu infogas den där tecknet före slutar. (2) Text skriven efter en länk, ett spann eller en `ins`/`del`
+  (`…)`, `…</span>`, `…</ins>`) lades i den föregående körningen (i länken/spannet); nu skrivs den, när den står sist i
+  stycket, som en egen körning efter allt och annars skrivs stycket om.
+- **Mätt med `word_bevarande`** (`word/document.xml`, förlust utöver oförändrad sparning): före 26 slag/98 st, efter 8
+  slag/15 st. Per slag före → efter: `w:t` 25 → 3, `w:r` 17 → 3, `w:rPr` 14 → 1, `w:t@xml:space` 6 → 1, `w:lang` 4 → 1,
+  `w:fldSimple` 3 → 0, `w:noProof` 2 → 0, `w14:*` (13 slag) 1 → 0, `w:rStyle` 1 → 0. Kvar: `w:u@w:color`/`@w:themeColor`
+  (understrykning med färg, `poi-57312`), `poi-checkboxes` (innehållskontroller), `poi-sample` (`w:lang`). ODT oförändrat.
+- **Slumpprov.** `word_slumpprov` har fått ett formatsteg (`format_check`): ett ord eller några omges av `**`, `*`, `~~`,
+  `<u>` eller kod, eller ett befintligt par tas bort (också inuti annan formatering, i vanliga stycken och tabellceller).
+  Filen sparas med och utan lagning (`NO_PATCH`) och den omlästa Markdown-texten, formateringstecknen med, ska vara
+  densamma (eller exakt det som skrevs; justering och tabellens formatrad räknas inte). Textsteget når nu också tabellceller.
+  Träffsiffran skrivs ut (`LAGNINGAR: text, format, cell, fält/fotnot, spårad ändring`), så att 0 fel inte kan bero på
+  att lagningen alltid avslår. Hittat och rättat under arbetet: format som kommer ur en teckenmall (`Strong`), `w:iCs`
+  och `w:bCs` som läsaren låter gälla, blanktecken mellan `w:r` och `w:rPr` i formaterad XML, text vid `ins`/`del`-gräns.
+  Resultat med slutversionen: 3 300 fall (seed 31) utan fel; träffar per 3 300 fall: text 975, format 281, tabellcell
+  117, fält/fotnot 47, spårad ändring 7. (Seed 21, 3 300 fall, gav ett enda fel som visade sig vara provets egen
+  jämförelse av tabellens formatrad; lagningen behåller originalets tabellformat, en omskriven tabell lägger till
+  `width 100%; head`. Provet räknar inte formatraden.) Under arbetet gav 600–1 200 fall per körning 1–3 fel i
+  halvfärdiga versioner, alla rättade eller förklarade ovan.
+- **Kvar.** Ny text mitt i stycket direkt efter en länk eller ett spann skrivs om (bara sist i stycket lagas den); formatändring i
+  stycken med fotnotsreferenser lagas inte (etiketten `[^]` ger ingen gammal text att jämföra mot); sammanslagna celler,
+  nästlade tabeller och celler med flera stycken; innehållskontroller med flera stycken; `w:u` med egen färg.

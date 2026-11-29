@@ -883,7 +883,138 @@ pub fn exercise(kind: Kind, bytes: Vec<u8>, seed: u64) -> Result<(), String> {
         }
     }
     trace("textändring");
-    text_only_check(kind, &o, &mut r)
+    text_only_check(kind, &o, &mut r)?;
+    trace("formatändring");
+    format_check(kind, &o, &mut r)
+}
+
+/// Rader som får ett formateringstecken inskrivet: vanlig text utan länkar, kod, escape eller HTML.
+fn format_line_ok(l: &str) -> bool {
+    // Tabellrader (`| a | b |`) duger också, men inte med sammanfogade celler.
+    let pipes_ok = !l.contains('|') || (l.starts_with('|') && l.ends_with('|') && !l.contains("||"));
+    !(l.starts_with(['#', '>', '<', '`', '~']) || l.starts_with("    ") || l.contains(['[', '\\', '&', '`']) || !pipes_ok || l.contains("<div") || l.contains("<span") || l.contains("</"))
+}
+
+/// Ett ord (eller några) i en rad som kan omges av formateringstecken: (radindex, byte från, byte till).
+fn format_target(lines: &[&str], r: &mut Rng) -> Option<(usize, usize, usize)> {
+    let mut cand: Vec<(usize, usize, usize)> = Vec::new();
+    for (li, l) in lines.iter().enumerate().filter(|(_, l)| format_line_ok(l)) {
+        let words: Vec<(usize, usize)> = {
+            let mut v = Vec::new();
+            let mut st = None;
+            for (i, c) in l.char_indices().chain(std::iter::once((l.len(), ' '))) {
+                match (c.is_alphanumeric(), st) {
+                    (true, None) => st = Some(i),
+                    (false, Some(s0)) => {
+                        v.push((s0, i));
+                        st = None;
+                    }
+                    _ => {}
+                }
+            }
+            v
+        };
+        for (wi, (s0, e0)) in words.iter().enumerate() {
+            // Ordet börjar efter ett mellanslag; sista ordets slut följs av mellanslag, skiljetecken eller radslut.
+            if *s0 == 0 || !l[..*s0].ends_with(' ') {
+                continue;
+            }
+            let mut end = *e0;
+            for k in 0..=r.below(3) {
+                let Some((s1, e1)) = words.get(wi + k) else { break };
+                if k > 0 && &l[end..*s1] != " " {
+                    break;
+                }
+                end = *e1;
+                if l[end..].chars().next().is_none_or(|c| matches!(c, ' ' | ',' | '.')) {
+                    cand.push((li, *s0, end));
+                }
+            }
+        }
+    }
+    (!cand.is_empty()).then(|| cand[r.below(cand.len())])
+}
+
+/// Ett befintligt par formateringstecken i en rad: (radindex, (byte, längd) för första och andra tecknet).
+fn format_pair(lines: &[&str], r: &mut Rng) -> Option<(usize, (usize, usize), (usize, usize))> {
+    let mut cand = Vec::new();
+    for (li, l) in lines.iter().enumerate().filter(|(_, l)| format_line_ok(l)) {
+        for (open, close) in [("**", "**"), ("~~", "~~"), ("<u>", "</u>"), ("*", "*")] {
+            let mut from = 0;
+            while let Some(i) = l[from..].find(open).map(|i| i + from) {
+                let single = open == "*";
+                if single && (l[i..].starts_with("**") || l[..i].ends_with('*')) {
+                    from = i + 1;
+                    continue;
+                }
+                let after = i + open.len();
+                if let Some(j) = l[after..].find(close).map(|j| j + after) {
+                    let inner = &l[after..j];
+                    let ok = !inner.is_empty() && !inner.starts_with(' ') && !inner.ends_with(' ') && !(single && inner.contains('*'));
+                    if ok {
+                        cand.push((li, (i, open.len()), (j, close.len())));
+                    }
+                }
+                from = after;
+            }
+        }
+    }
+    (!cand.is_empty()).then(|| cand[r.below(cand.len())])
+}
+
+/// Formatändring: ett ord (eller några) omges av `**`, `*`, `~~`, `<u>` eller kod, eller ett befintligt par tecken tas
+/// bort (också inuti annan formatering). Sparas filen med och utan lagning ska den omlästa texten, formateringstecknen
+/// med, vara densamma (lagningen får inte ge annat format än ett omskrivet stycke), och filen vara giltig.
+fn format_check(kind: Kind, o: &Opened, r: &mut Rng) -> Result<(), String> {
+    if kind != Kind::Docx {
+        return Ok(());
+    }
+    let lines: Vec<&str> = o.markdown.split('\n').collect();
+    let mut ls: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+    let li = if r.below(2) == 0 {
+        let Some((li, (a, al), (b, bl))) = format_pair(&lines, r) else { return Ok(()) };
+        let l = &mut ls[li];
+        l.replace_range(b..b + bl, "");
+        l.replace_range(a..a + al, "");
+        li
+    } else {
+        let Some((li, a, b)) = format_target(&lines, r) else { return Ok(()) };
+        let (open, close) = [("**", "**"), ("*", "*"), ("~~", "~~"), ("<u>", "</u>"), ("`", "`")][r.below(5)];
+        let l = &mut ls[li];
+        l.insert_str(b, close);
+        l.insert_str(a, open);
+        li
+    };
+    let change = format!("rad {li}: {:?} -> {:?}", lines[li], ls[li]);
+    let edited = ls.join("\n");
+    let body = |m: &str| -> String { if m.starts_with("<!-- kladd:") { m.split_once('\n').map_or(String::new(), |x| x.1.trim_start_matches('\n').to_owned()) } else { m.trim_start_matches('\n').to_owned() } };
+    // Styckejustering (`<div align>`) och tabellens formatrad räknas inte: lagningen behåller originalets, ett omskrivet
+    // stycke eller en omskriven tabell kan tappa eller lägga till sådant (`width 100%`, `head`).
+    let norm = |b: &str| -> String { b.lines().filter(|l| !l.is_empty() && !l.starts_with("<div align=") && *l != "</div>" && !l.starts_with("<!-- kladd-tabell:")).collect::<Vec<_>>().join("\n") };
+    let attempt = || -> Result<String, String> {
+        let out = save(kind, &edited, o)?;
+        check_saved(kind, &out)?;
+        Ok(norm(&body(&open(kind, &out)?.markdown)))
+    };
+    let patched = attempt();
+    crate::docx_runs::NO_PATCH.store(true, std::sync::atomic::Ordering::Relaxed);
+    let plain = attempt();
+    crate::docx_runs::NO_PATCH.store(false, std::sync::atomic::Ordering::Relaxed);
+    match (patched, plain) {
+        (Ok(a), Ok(b)) if a == b => Ok(()),
+        // Ett omskrivet stycke kan tappa t.ex. listtillhörighet; lagningen duger om den ger exakt det som skrevs.
+        (Ok(a), Ok(_)) if a == norm(&body(&edited)) => Ok(()),
+        (Ok(a), Ok(b)) => {
+            let at = a.chars().zip(b.chars()).position(|(x, y)| x != y).unwrap_or(0);
+            let cut = |s: &str| s.chars().skip(at.saturating_sub(60)).take(160).collect::<String>();
+            if std::env::var_os("KLADD_WORD_FUZZ_ONLY").is_some() {
+                println!("--- redigerad\n{}\n--- med lagning\n{a}\n--- utan lagning\n{b}", norm(&body(&edited)));
+            }
+            Err(format!("FORMATLAGNING: annan text eller annat format än omskrivet stycke ({change}): {:?} mot {:?}", cut(&a), cut(&b)))
+        }
+        (Err(e), Ok(_)) => Err(format!("FORMATLAGNING: filen med lagning är ogiltig ({change}): {e}")),
+        _ => Ok(()),
+    }
 }
 
 /// Ren textändring: 1–3 märkord skrivs in i vanlig text på olika rader. Den sparade filen ska gå att läsa om och
@@ -898,7 +1029,9 @@ fn text_only_check(kind: Kind, o: &Opened, r: &mut Rng) -> Result<(), String> {
         .iter()
         .enumerate()
         .filter_map(|(li, l)| {
-            let stop = l.find(|c: char| matches!(c, '<' | '[' | '\\' | '*' | '_' | '`' | '|' | '&' | '!' | '~')).unwrap_or(l.len());
+            // I en tabellrad får cellgränserna (`|`) stå i huvudet: ordet hamnar då i en cell.
+            let table = l.starts_with('|');
+            let stop = l.find(|c: char| matches!(c, '<' | '[' | '\\' | '*' | '_' | '`' | '&' | '!' | '~') || (c == '|' && !table)).unwrap_or(l.len());
             let head = &l[..stop];
             // Ett ord i början av huvudet (ordgräns) som inte är radens första tecken (listmarkörer, rubriktecken).
             let at = head.char_indices().filter(|(i, c)| *i > 0 && c.is_alphabetic() && head[..*i].ends_with(' ')).map(|(i, _)| i).nth(r_pick(r));
@@ -1068,6 +1201,8 @@ fn word_slumpprov() {
         println!("KLASS {c:5} × {k}\n        {first}");
     }
     println!("{} klasser", classes.len());
+    let st = |k: usize| crate::docx_runs::STATS[k].load(std::sync::atomic::Ordering::Relaxed);
+    println!("LAGNINGAR: text {}, format {}, cell {}, fält/fotnot {}, spårad ändring {}", st(0), st(1), st(2), st(3), st(4));
     assert!(classes.is_empty(), "{} felklasser", classes.len());
 }
 
@@ -1250,6 +1385,181 @@ fn textandring_i_stycke_bevarar_lank_sprak_och_typsnitt() {
     // Ny text i länken stannar i länken.
     let out = crate::docx::write(&l.markdown.replace("länk här", "länkar här"), "T", &|_| None, l.source.as_ref()).unwrap().bytes;
     assert!(part_str(&out, "word/document.xml").contains("<w:t>länkar</w:t></w:r></w:hyperlink>"));
+}
+
+/// Ett Word-stycke med givna körningar (`(rPr, text)`) i en minimal fil, och Markdown:en Kladd läser ur den.
+fn doc_med_stycke(runs: &[(&str, &str)]) -> (Vec<u8>, crate::docx::Loaded) {
+    let base = crate::docx::write("x\n", "T", &|_| None, None).unwrap().bytes;
+    let body: String = runs
+        .iter()
+        .map(|(rpr, t)| format!("<w:r>{}<w:t xml:space=\"preserve\">{t}</w:t></w:r>", if rpr.is_empty() { String::new() } else { format!("<w:rPr>{rpr}</w:rPr>") }))
+        .collect();
+    let para = format!("<w:p>{body}</w:p>");
+    let doc = patch_part(&base, "word/document.xml", |x| {
+        let s = x.find("<w:p>").or_else(|| x.find("<w:p ")).unwrap();
+        let e = x[s..].find("</w:p>").unwrap() + s + 6;
+        format!("{}{para}{}", &x[..s], &x[e..])
+    });
+    let l = crate::docx::read(&doc).unwrap();
+    (doc, l)
+}
+
+/// Bevarande 5: fetstil, kursiv, understrykning, genomstrykning och kod som läggs till eller tas bort på ett område
+/// ändrar originalets körningar (delas vid områdets gränser, övriga egenskaper består) i stället för att skriva om
+/// stycket. Efter ny öppning är texten och formatet exakt det som skrevs.
+#[test]
+fn formatandring_i_stycke_lagas_i_originalets_kornningar() {
+    let lang = "<w:lang w:val=\"sv-SE\"/>";
+    let fet = "<w:b/><w:lang w:val=\"sv-SE\"/>";
+    let (_, l) = doc_med_stycke(&[(lang, "Första ordet "), (fet, "fet"), (lang, " sedan vanlig text här")]);
+    let md0 = l.markdown.clone();
+    assert!(md0.contains("Första ordet **fet** sedan vanlig text här"), "{md0}");
+    let cases = [
+        ("vanlig", "*vanlig*"),
+        ("vanlig", "<u>vanlig</u>"),
+        ("vanlig", "~~vanlig~~"),
+        ("vanlig", "**vanlig**"),
+        ("**fet**", "fet"),
+        ("sedan", "**sedan**"),
+        ("**fet** sedan", "**fet sedan**"),
+        ("Första ordet **fet**", "***Första ordet fet***"),
+        ("text här", "`text` här"),
+        ("Första", "*Första*"),
+        ("här", "<u>här</u>"),
+    ];
+    for (from, to) in cases {
+        let md = md0.replace(from, to);
+        assert_ne!(md, md0);
+        let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+        let xml = part_str(&out, "word/document.xml");
+        // Originalets körningar lever kvar (språket skrivs aldrig av Kladd): stycket är lagat, inte omskrivet.
+        assert!(xml.matches("<w:lang w:val=\"sv-SE\"/>").count() >= 3, "{from:?} -> {to:?} skrevs om: {xml}");
+        let back = crate::docx::read(&out).unwrap().markdown;
+        assert_eq!(back.trim(), md.trim(), "{from:?} -> {to:?}: fel text eller format efter ny öppning\n{xml}");
+        check_saved(Kind::Docx, &out).unwrap();
+        if to.contains('`') {
+            // Kodtecknets mall måste finnas i filen när en körning pekar på den.
+            assert!(part_str(&out, "word/styles.xml").contains("w:styleId=\"CodeChar\""), "CodeChar saknas i formatmallarna");
+        }
+    }
+}
+
+/// En minimal fil där första stycket ersatts av `xml` (t.ex. en tabell), och Markdown:en Kladd läser ur den.
+fn doc_med_xml(xml: &str) -> (Vec<u8>, crate::docx::Loaded) {
+    let base = crate::docx::write("x\n", "T", &|_| None, None).unwrap().bytes;
+    let doc = patch_part(&base, "word/document.xml", |x| {
+        let s = x.find("<w:p>").or_else(|| x.find("<w:p ")).unwrap();
+        let e = x[s..].find("</w:p>").unwrap() + s + 6;
+        format!("{}{xml}{}", &x[..s], &x[e..])
+    });
+    let l = crate::docx::read(&doc).unwrap();
+    (doc, l)
+}
+
+/// Bevarande 6: text eller format som ändras i en enda tabellcell lagas i cellens stycke; cellens skuggning och
+/// bredd, radens och tabellens egenskaper och körningarnas språk består. Efter ny öppning är texten och formatet exakt
+/// det som skrevs. Ändras flera celler skrivs tabellen om som förut.
+#[test]
+fn text_och_format_i_en_tabellcell_lagas_i_originalet() {
+    let cell = |w: u32, fill: &str, rpr: &str, t: &str| format!("<w:tc><w:tcPr><w:tcW w:w=\"{w}\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/></w:tcPr><w:p><w:r><w:rPr>{rpr}<w:lang w:val=\"sv-SE\"/></w:rPr><w:t xml:space=\"preserve\">{t}</w:t></w:r></w:p></w:tc>");
+    let row = |h: bool, a: &str, b: &str| {
+        let rpr = if h { "<w:b/>" } else { "" };
+        format!("<w:tr><w:trPr>{}<w:cantSplit/></w:trPr>{}{}</w:tr>", if h { "<w:tblHeader/>" } else { "" }, cell(2500, "FFFF00", rpr, a), cell(2500, "00FF00", rpr, b))
+    };
+    let tbl = format!(
+        "<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"dxa\"/><w:tblLook w:val=\"04A0\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2500\"/><w:gridCol w:w=\"2500\"/></w:tblGrid>{}{}{}</w:tbl>",
+        row(true, "Namn", "Värde"),
+        row(false, "alfa beta gamma", "ett två tre"),
+        row(false, "delta", "epsilon zeta")
+    );
+    let (_, l) = doc_med_xml(&format!("{tbl}<w:p><w:r><w:t>efter</w:t></w:r></w:p>"));
+    let md0 = l.markdown.clone();
+    assert!(md0.contains("| alfa beta gamma | ett två tre |"), "{md0}");
+    let cases = [
+        ("alfa beta gamma", "alfa nya beta gamma"),
+        ("ett två tre", "ett tre"),
+        ("epsilon zeta", "epsilon"),
+        ("alfa beta gamma", "alfa **beta** gamma"),
+        ("ett två tre", "*ett* två tre"),
+        ("delta", "<u>delta</u>"),
+        ("epsilon zeta", "epsilon ~~zeta~~"),
+    ];
+    for (from, to) in cases {
+        let md = md0.replace(from, to);
+        let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+        let xml = part_str(&out, "word/document.xml");
+        // Cellernas skuggning, radens `cantSplit` och körningarnas språk finns kvar: tabellen är lagad, inte omskriven.
+        assert!(xml.contains("w:fill=\"FFFF00\"") && xml.contains("<w:cantSplit/>") && xml.matches("<w:lang w:val=\"sv-SE\"/>").count() >= 6, "{from:?} -> {to:?} skrevs om: {xml}");
+        let back = crate::docx::read(&out).unwrap().markdown;
+        assert_eq!(back.trim(), md.trim(), "{from:?} -> {to:?}: fel text eller format efter ny öppning");
+        check_saved(Kind::Docx, &out).unwrap();
+    }
+    // Två ändrade celler: tabellen skrivs om (skuggningen finns inte i Markdown) men texten stämmer.
+    let md = md0.replace("alfa beta gamma", "alfa").replace("delta", "delta2");
+    let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+    assert_eq!(crate::docx::read(&out).unwrap().markdown.trim(), md.trim());
+}
+
+/// Bevarande 7: ett stycke med fotnotsreferens eller enkelt fält (`w:fldSimple`) lagas i originalets XML när text
+/// bredvid ändras: referensen och fältet består (fotnoten behåller sitt id och sin text) och språket i körningarna.
+#[test]
+fn text_bredvid_fotnotsreferens_och_falt_lagas_i_originalet() {
+    // Fotnot: ett stycke ur Kladds egen sparning, med språk i varje textkörning.
+    let base = crate::docx::write("Först en text[^1] och mer text här.\n\n[^1]: Noten själv.\n", "T", &|_| None, None).unwrap().bytes;
+    let doc = patch_part(&base, "word/document.xml", |x| x.replace("<w:r><w:t", "<w:r><w:rPr><w:lang w:val=\"sv-SE\"/></w:rPr><w:t"));
+    let l = crate::docx::read(&doc).unwrap();
+    assert!(l.markdown.contains("Först en text[^1] och mer text här."), "{}", l.markdown);
+    for (from, to) in [("Först en text", "Först en lång text"), ("mer text här", "mer text"), ("och mer", "och *mer*"), ("Först", "**Först**")] {
+        let md = l.markdown.replace(from, to);
+        let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+        let xml = part_str(&out, "word/document.xml");
+        assert!(xml.contains("<w:lang w:val=\"sv-SE\"/>"), "{from:?} -> {to:?} skrevs om: {xml}");
+        assert_eq!(xml.matches("<w:footnoteReference").count(), 1, "{xml}");
+        assert!(part_str(&out, "word/footnotes.xml").contains("Noten själv."), "noten tappades");
+        let back = crate::docx::read(&out).unwrap().markdown;
+        assert_eq!(back.trim(), md.trim(), "{from:?} -> {to:?}: fel text efter ny öppning");
+        check_saved(Kind::Docx, &out).unwrap();
+    }
+    // Enkelt fält: texten före och efter ändras, fältet består som `fldSimple`.
+    let para = "<w:p><w:r><w:rPr><w:lang w:val=\"sv-SE\"/></w:rPr><w:t xml:space=\"preserve\">Sida </w:t></w:r><w:fldSimple w:instr=\" PAGE \"><w:r><w:rPr><w:lang w:val=\"sv-SE\"/></w:rPr><w:t>3</w:t></w:r></w:fldSimple><w:r><w:rPr><w:lang w:val=\"sv-SE\"/></w:rPr><w:t xml:space=\"preserve\"> av nio</w:t></w:r></w:p>";
+    let (_, l) = doc_med_xml(para);
+    assert!(l.markdown.contains("Sida "), "{}", l.markdown);
+    for (from, to) in [("Sida ", "Sidan "), (" av nio", " av tio sidor"), ("Sida ", "**Sida** ")] {
+        let md = l.markdown.replacen(from, to, 1);
+        assert_ne!(md, l.markdown);
+        let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+        let xml = part_str(&out, "word/document.xml");
+        assert!(xml.contains("<w:fldSimple w:instr=\" PAGE \">") && xml.matches("<w:lang w:val=\"sv-SE\"/>").count() >= 3, "{from:?} -> {to:?} skrevs om: {xml}");
+        let back = crate::docx::read(&out).unwrap().markdown;
+        assert_eq!(back.trim(), md.trim(), "{from:?} -> {to:?}: fel text efter ny öppning");
+    }
+}
+
+/// Bevarande 8: text utanför spårade ändringar (`w:ins`, `w:del`) i ett stycke lagas i originalet och de spårade
+/// ändringarna består med författare och datum. Rör ändringen en spårad ändring skrivs stycket om som förut.
+#[test]
+fn text_utanfor_sparade_andringar_lagas_i_originalet() {
+    let lang = "<w:rPr><w:lang w:val=\"sv-SE\"/></w:rPr>";
+    let para = format!(
+        "<w:p><w:r>{lang}<w:t xml:space=\"preserve\">Hej </w:t></w:r><w:ins w:id=\"1\" w:author=\"Ada\" w:date=\"2026-05-01T10:00:00Z\"><w:r>{lang}<w:t>nya</w:t></w:r></w:ins><w:r>{lang}<w:t xml:space=\"preserve\"> och </w:t></w:r><w:del w:id=\"2\" w:author=\"Bo\" w:date=\"2026-05-02T10:00:00Z\"><w:r>{lang}<w:delText>gamla</w:delText></w:r></w:del><w:r>{lang}<w:t xml:space=\"preserve\"> ord i texten</w:t></w:r></w:p>"
+    );
+    let (_, l) = doc_med_xml(&para);
+    assert!(l.markdown.contains("<ins") && l.markdown.contains("<del"), "{}", l.markdown);
+    for (from, to) in [("Hej ", "Hej alla "), (" ord i texten", " ord i hela texten"), ("texten", "*texten*")] {
+        let md = l.markdown.replacen(from, to, 1);
+        assert_ne!(md, l.markdown);
+        let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+        let xml = part_str(&out, "word/document.xml");
+        assert!(xml.matches("<w:lang w:val=\"sv-SE\"/>").count() >= 4, "{from:?} -> {to:?} skrevs om: {xml}");
+        assert!(xml.contains("<w:ins w:id=\"1\" w:author=\"Ada\" w:date=\"2026-05-01T10:00:00Z\">") && xml.contains("<w:del w:id=\"2\" w:author=\"Bo\""), "{xml}");
+        let back = crate::docx::read(&out).unwrap().markdown;
+        assert_eq!(back.trim(), md.trim(), "{from:?} -> {to:?}: fel text efter ny öppning");
+        check_saved(Kind::Docx, &out).unwrap();
+    }
+    // Text inuti den spårade infogningen skrivs om (som förut) men blir rätt.
+    let md = l.markdown.replacen("nya", "nyare", 1);
+    let out = crate::docx::write(&md, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
+    assert_eq!(crate::docx::read(&out).unwrap().markdown.trim(), md.trim());
 }
 
 /// Bevarande 4: en .odt behåller `settings.xml`, `manifest.rdf`, miniatyren och `Configurations2/` vid sparning, med

@@ -6564,6 +6564,41 @@ fn add_new_boxes(new: &[docx_tbox::Found], tokens: &mut Vec<Opaque>, resolve: &d
     }
 }
 
+/// Ett stycke ur sin Markdown (`key` med styckeslagets inledning), som Kladd skriver det: `None` för sådant som inte är
+/// ett enda vanligt stycke, en rubrik, ett citat eller en listpunkt på en rad.
+fn old_para_xml(desc: &str, key: &str, resolve: &dyn Fn(&str) -> Option<Image>, tokens: usize) -> Option<String> {
+    let kind = desc.split('|').next()?;
+    if key.contains('\n') && kind != "t" {
+        return None;
+    }
+    let md = match kind.as_bytes().first()? {
+        b't' if kind == "t" => key.to_owned(),
+        b'p' | b'h' | b'q' if kind.len() <= 2 => key.to_owned(),
+        b'l' if kind.ends_with('u') => format!("- {key}"),
+        b'l' if kind.ends_with('o') => format!("1. {key}"),
+        _ => return None,
+    };
+    // Fotnotsreferenserna är `[^]` i nyckeln (etiketten är borttagen): ge dem egna etiketter och definitioner.
+    let md = if md.contains("[^]") {
+        let n = md.matches("[^]").count();
+        let mut s = String::new();
+        for (i, part) in md.split("[^]").enumerate() {
+            s.push_str(part);
+            if i < n {
+                s.push_str(&format!("[^kq{i}]"));
+            }
+        }
+        for i in 0..n {
+            s.push_str(&format!("\n\n[^kq{i}]: x"));
+        }
+        s
+    } else {
+        md
+    };
+    let w = body_from_markdown(&md, resolve, Ctx { tokens, ..Default::default() });
+    (w.units.len() == 1).then(|| w.body[w.units[0].range.clone()].to_owned())
+}
+
 fn write_patched(src: &Source, defaults: DocDefaults, markdown: &str, (boxes, new_boxes): (&[docx_tbox::Found], &[docx_tbox::Found]), title: &str, resolve: &dyn Fn(&str) -> Option<Image>, rv: &Review) -> Result<Written, String> {
     let main_dir = src.main.rsplit_once('/').map_or("", |(d, _)| d);
     let main_file = src.main.rsplit('/').next().unwrap_or("document.xml");
@@ -6778,7 +6813,8 @@ fn write_patched(src: &Source, defaults: DocDefaults, markdown: &str, (boxes, ne
             let (_, old_key) = &src.elems[e].units[0];
             let new_key = &w.units[j].key;
             let old_toks = tokens_in(old_key);
-            if old_toks != tokens_in(new_key) || unit_occ[j].len() + src.elems[e].fn_ids.len() > 0 {
+            // Lika många fotnotsreferenser i originalet och texten (de ligger kvar i originalets XML och hålls ihop).
+            if old_toks != tokens_in(new_key) || unit_occ[j].len() != src.elems[e].fn_ids.len() {
                 return None;
             }
             let xs: Vec<&str> = old_toks.iter().filter_map(|n| tokens.get(*n).map(|t| t.xml.as_str())).collect();
@@ -6787,10 +6823,25 @@ fn write_patched(src: &Source, defaults: DocDefaults, markdown: &str, (boxes, ne
             }
             let made = &w.body[w.units[j].range.clone()];
             let orig = &src.elems[e].xml;
-            match sdt_parts(orig) {
-                Some((pre, inner, post)) => docx_runs::patch(inner, made, old_key, new_key, &xs).map(|p| format!("{pre}{p}{post}")),
-                None => docx_runs::patch(orig, made, old_key, new_key, &xs),
+            // Det gamla stycket skrivet ur sin Markdown: teckenformatet enligt Markdown, till jämförelse med det nya.
+            let old_made = old_para_xml(&src.elems[e].units[0].0, old_key, resolve, tokens.len());
+            let old_made = old_made.as_deref();
+            let r = if src.elems[e].units[0].0.starts_with("t|") {
+                let tok = |n: usize| tokens.get(n).map(|t| t.xml.clone());
+                docx_runs::patch_table(orig, made, old_made, old_key, new_key, &tok)
+            } else {
+                match sdt_parts(orig) {
+                    Some((pre, inner, post)) => docx_runs::patch(inner, made, old_made, old_key, new_key, &xs).map(|p| format!("{pre}{p}{post}")),
+                    None => docx_runs::patch(orig, made, old_made, old_key, new_key, &xs),
+                }
+            };
+            // Fotnotsreferenserna i det lagade stycket är originalets: knyt textens referenser till deras id.
+            if r.is_some() {
+                for (occ, id) in unit_occ[j].iter().zip(&src.elems[e].fn_ids) {
+                    bound.insert(*occ, id.clone());
+                }
             }
+            r
         })
         .collect();
     // Markörer som redan finns i orörda block får inte skrivas en gång till.
@@ -7876,12 +7927,13 @@ Marginal
         let l = read(&marked).unwrap();
         let again = write(&l.markdown, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
         assert_eq!(part_text(&again, "word/document.xml").matches("w:rsidR=\"00AB\"").count(), n);
-        // Ändra ett ord i en punkt, en cell och en rubrik: bara de skrivs om, med listans numrering kvar.
+        // Ändra ett ord i en punkt, en cell och en rubrik: bara de lagas, med listans numrering kvar.
         let md2 = l.markdown.replace("Mjöl", "Havregryn").replace("Bakning", "Pyssel").replace("Planering", "Plan");
         let out = write(&md2, "T", &|_| None, l.source.as_ref()).unwrap().bytes;
         let doc = part_text(&out, "word/document.xml");
         assert!(doc.contains("Havregryn") && doc.contains("Pyssel") && doc.contains("Plan för"));
-        assert!(doc.matches("w:rsidR=\"00AB\"").count() < n);
+        // De ändrade styckena lagas i originalets XML och behåller sina märken (förut skrevs de om).
+        assert_eq!(doc.matches("w:rsidR=\"00AB\"").count(), n);
         assert_eq!(read(&out).unwrap().markdown, md2);
     }
 
@@ -8632,12 +8684,14 @@ Marginal
         let md = l.markdown.replace("Första cellen", "Ändrad cell");
         let w = write(&md, "x", &|_| None, l.source.as_ref()).unwrap();
         let xml = document_xml(&w.bytes);
-        // Skrivs om, men med skuggning, ramar, marginaler, justering och upprepad rubrikrad.
+        // Bara cellens text ändras: tabellen lagas i originalets XML, med skuggning, ramar (i originalets skrivsätt),
+        // marginaler, justering och upprepad rubrikrad orörda.
         assert!(xml.contains("Ändrad cell"));
-        assert!(xml.contains("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"2E5395\"/>"), "{xml}");
-        assert!(xml.contains("<w:tblBorders><w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"999999\"/>"), "{xml}");
-        assert!(xml.contains("<w:tblCellMar>") && xml.contains("<w:tblHeader/>"));
+        assert!(xml.contains("<w:shd w:fill=\"2E5395\" w:val=\"clear\"/>"), "{xml}");
+        assert!(xml.contains("<w:tblBorders><w:top w:val=\"single\" w:color=\"999999\" w:sz=\"4\"/>"), "{xml}");
+        assert!(xml.contains("<w:tcMar>") && xml.contains("<w:tblHeader/>"));
         assert!(xml.contains("<w:jc w:val=\"center\"/>"));
+        assert!(!xml.contains("Första cellen"));
         let again = read(&w.bytes).unwrap().markdown;
         let meta = |m: &str| m.lines().find(|l| l.starts_with("<!-- kladd-tabell:")).unwrap().to_owned();
         assert_eq!(meta(&again), meta(&l.markdown), "{again}");
