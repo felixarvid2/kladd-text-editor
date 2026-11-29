@@ -4,6 +4,8 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+## [2.20.0] – 2026-11-29
+
 ### Rättat
 
 - **Word: formatändringar, tabellceller, fotnotsreferenser, enkla fält och spårade ändringar tappar inte längre detaljer i stycket vid redigering.** Gör du ett ord fetstilt, kursivt, understruket, genomstruket eller till kod (eller tar bort det) lagas originalets körningar i stället för att stycket skrivs om från Markdown: språk, typsnitt, färger och teckenmallar består, och format som kommer ur en mall (`Strong`) slås av som det ska. Ändrar du text eller format i en enda tabellcell lagas cellens stycke och tabellens skuggning, ramar, bredder och radhöjder består. Text bredvid en fotnotsreferens eller ett enkelt fält (`w:fldSimple`) och utanför spårade ändringar lagas på samma sätt. Ny text mitt i en körning lagades förut aldrig, och text som skrevs efter en länk eller ett färgat spann hamnade i länken/spannet; båda är rättade. Mätt på korpusen: förlust vid en redigering 98 → 15 poster (26 → 8 slag). Slumpprov med format-, tabell- och textsteg: 3 300 fall utan fel.
