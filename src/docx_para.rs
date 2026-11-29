@@ -20,8 +20,10 @@ fn attr(e: &BytesStart<'_>, name: &[u8]) -> Option<String> {
     e.attributes().flatten().find(|a| local(a.key.as_ref()) == name).map(|a| String::from_utf8_lossy(&a.value).into_owned())
 }
 
+/// Mått i twips som punkter. Word rymmer högst 31 680 twips (22 tum) och en orimligt stor siffra (`w:after` på 10^31)
+/// fick sidlayouten att aldrig bli klar, så värdet begränsas; ett värde som inte är ett ändligt tal läses inte.
 fn tw(e: &BytesStart<'_>, name: &[u8]) -> Option<f32> {
-    attr(e, name).and_then(|v| v.trim().parse::<f32>().ok()).map(|v| v / 20.0)
+    attr(e, name).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite()).map(|v| v.clamp(-31_680.0, 31_680.0) / 20.0)
 }
 
 fn on(e: &BytesStart<'_>) -> bool {

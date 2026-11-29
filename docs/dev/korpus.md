@@ -107,3 +107,12 @@ flerbytetecken-fel hittades med sökning i `docx.rs` (fältinstruktioner) och r�
   som innehåller formatering. ODT: `settings.xml` och `manifest.rdf` saknades i 180 respektive 159 filer, nu i inga respektive 4; filer med tyst förlust
   681 → 204 (resten är nedsparade bilder, inbäddade objekt och makron som redan fanns).
 - **Inte gjort:** `docx4j-NumberingIndents` (text som liknar XML med hakparenteser i listor tolkas om vid sparning).
+- **Slumpprov av lagningen.** `word_slumpprov` kör efter varje fall en ren textändring (1–3 märkord i vanlig text); den
+  sparade filen ska gå att läsa om, märkorden finnas en gång och texten minus märkorden vara exakt den en oförändrad
+  sparning ger. Skiljer sig texten körs samma ändring utan lagning (`docx_runs::NO_PATCH`): bara om den då är rätt
+  räknas det som ett fel i lagningen (de övriga är kända egenheter i hur ett ändrat stycke skrivs om). `KLADD_NO_PATCH=1`
+  stänger av lagningen, `KLADD_WORD_FUZZ_ONLY=<fall>` återskapar ett fall, `KLADD_WORD_TRACE=1` visar stegen.
+  Hittat och rättat: (1) lagningen kunde slå ihop körningar och tappa format när det nyskrivna styckets text skilde sig
+  från originalets på fler ställen än den skrivna ändringen (nu krävs att den plana skillnaden är exakt Markdown-
+  ändringen); (2) `w:after` på 10^31 twips hängde sidlayouten (mått begränsade till 31 680 twips).
+  Resultat: 4 200 fall (seed 61–66) utan fel; före rättelserna 3 lagningsfel och 1 hängning på 4 200 fall.

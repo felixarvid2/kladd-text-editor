@@ -849,15 +849,24 @@ fn check_saved(kind: Kind, bytes: &[u8]) -> Result<(), String> {
 
 /// Kör alla steg för en (muterad) fil. `Err` = något att rapportera.
 pub fn exercise(kind: Kind, bytes: Vec<u8>, seed: u64) -> Result<(), String> {
+    let trace = |s: &str| {
+        if std::env::var_os("KLADD_WORD_TRACE").is_some() {
+            eprintln!("steg: {s}");
+        }
+    };
+    trace("öppna");
     let Ok(o) = open(kind, &bytes) else { return Ok(()) };
+    trace("visa");
     let mut r = Rng::new(seed ^ 0xABCD);
     display(&o.markdown);
+    trace("redigera och spara");
     // Oförändrad sparning och några redigeringar: varje sparad fil ska vara giltig och gå att läsa om.
     let mut variants = vec![o.markdown.clone()];
     for _ in 0..3 {
         variants.push(edit_markdown(&mut r, &o.markdown));
     }
     for (i, md) in variants.iter().enumerate() {
+        trace(&format!("variant {i}: spara"));
         let out = save(kind, md, &o).map_err(|e| format!("spara variant {i}: {e}"));
         let Ok(out) = out else {
             // Ett fel (Err) vid sparning är tillåtet för en trasig fil, men inte för den oförändrade.
@@ -866,13 +875,107 @@ pub fn exercise(kind: Kind, bytes: Vec<u8>, seed: u64) -> Result<(), String> {
             }
             continue;
         };
+        trace(&format!("variant {i}: kontrollera och öppna igen"));
         check_saved(kind, &out).map_err(|e| format!("variant {i}: {e}"))?;
         let again = open(kind, &out).map_err(|e| format!("sparad variant {i} kan inte läsas om: {e}"))?;
         if i == 1 {
             display(&again.markdown);
         }
     }
-    Ok(())
+    trace("textändring");
+    text_only_check(kind, &o, &mut r)
+}
+
+/// Ren textändring: 1–3 märkord skrivs in i vanlig text på olika rader. Den sparade filen ska gå att läsa om och
+/// texten, minus märkorden, vara exakt den som en oförändrad sparning ger; märkorden ska finnas, ett vardera.
+/// (Fångar en lagning av stycken som tyst ger annan text.)
+fn text_only_check(kind: Kind, o: &Opened, r: &mut Rng) -> Result<(), String> {
+    let Ok(base) = save(kind, &o.markdown, o) else { return Ok(()) };
+    let Ok(base_md) = open(kind, &base).map(|b| b.markdown) else { return Ok(()) };
+    let lines: Vec<&str> = o.markdown.split('\n').collect();
+    // Rader med vanlig text före första markeringstecknet.
+    let cand: Vec<(usize, usize)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(li, l)| {
+            let stop = l.find(|c: char| matches!(c, '<' | '[' | '\\' | '*' | '_' | '`' | '|' | '&' | '!' | '~')).unwrap_or(l.len());
+            let head = &l[..stop];
+            // Ett ord i början av huvudet (ordgräns) som inte är radens första tecken (listmarkörer, rubriktecken).
+            let at = head.char_indices().filter(|(i, c)| *i > 0 && c.is_alphabetic() && head[..*i].ends_with(' ')).map(|(i, _)| i).nth(r_pick(r));
+            (!l.starts_with('#') && !l.starts_with('>') && !l.starts_with("    ")).then_some(at).flatten().map(|a| (li, a))
+        })
+        .collect();
+    if cand.is_empty() {
+        return Ok(());
+    }
+    let tokens = ["ZqXa", "ZqXb", "ZqXc"];
+    let n = 1 + r.below(3).min(cand.len() - 1);
+    let mut chosen: Vec<(usize, usize)> = Vec::new();
+    for _ in 0..n {
+        let c = cand[r.below(cand.len())];
+        if chosen.iter().all(|x| x.0 != c.0) {
+            chosen.push(c);
+        }
+    }
+    let mut ls: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+    for (k, (li, at)) in chosen.iter().enumerate() {
+        ls[*li].insert_str(*at, tokens[k]);
+    }
+    let edited = ls.join("\n");
+    // Ett försök: sparar, läser om och kontrollerar. `Err(Ok(..))` = texten skiljer sig från en oförändrad sparning,
+    // `Err(Err(..))` = filen är ogiltig.
+    let attempt = |out_dir_dump: bool| -> Result<(), Result<String, String>> {
+        let out = save(kind, &edited, o).map_err(|e| Err(format!("spara textändring: {e}")))?;
+        check_saved(kind, &out).map_err(|e| Err(format!("textändring: {e}")))?;
+        let again = open(kind, &out).map_err(|e| Err(format!("textändrad fil kan inte läsas om: {e}")))?.markdown;
+        for t in tokens.iter().take(chosen.len()) {
+            if again.matches(t).count() != 1 {
+                return Err(Err(format!("ordet {t} finns {} gånger efter sparning (väntade 1)", again.matches(t).count())));
+            }
+        }
+        // Dokumentets grundformat (första raden) räknas inte: dess typsnittsval härleds ur styckena.
+        let body = |m: &str| -> String { if m.starts_with("<!-- kladd:") { m.split_once('\n').map_or(String::new(), |x| x.1.trim_start_matches('\n').to_owned()) } else { m.trim_start_matches('\n').to_owned() } };
+        let (again, base_md) = (body(&again), body(&base_md));
+        let mut stripped = again.clone();
+        for t in tokens.iter().take(chosen.len()) {
+            stripped = stripped.replace(t, "");
+        }
+        if stripped != base_md {
+            if out_dir_dump && std::env::var_os("KLADD_WORD_FUZZ_ONLY").is_some() {
+                let d = String::from_utf8_lossy(&parts_map(&out).get("word/document.xml").cloned().unwrap_or_default()).into_owned();
+                for t in tokens.iter().take(chosen.len()) {
+                    if let Some(i) = d.find(t) {
+                        let st = d[..i].rfind("<w:p ").or_else(|| d[..i].rfind("<w:p>")).unwrap_or(0);
+                        let en = d[i..].find("</w:p>").map_or(d.len(), |e| i + e + 6);
+                        println!("PATCHAT STYCKE: {}", &d[st..en]);
+                    }
+                }
+            }
+            let at = stripped.chars().zip(base_md.chars()).position(|(a, b)| a != b).unwrap_or(0);
+            let cut = |s: &str| s.chars().skip(at.saturating_sub(60)).take(160).collect::<String>();
+            return Err(Ok(format!("textändring ger annan text än oförändrad sparning: {:?} mot {:?}", cut(&stripped), cut(&base_md))));
+        }
+        Ok(())
+    };
+    match attempt(true) {
+        Ok(()) => Ok(()),
+        Err(Err(e)) => Err(e),
+        // Skiljer sig texten: är det lagningen som orsakar det? Samma ändring utan lagning avgör (annars är det en
+        // känd egenhet i hur ett ändrat stycke skrivs om, inte ett fel i lagningen).
+        Err(Ok(e)) => {
+            crate::docx_runs::NO_PATCH.store(true, std::sync::atomic::Ordering::Relaxed);
+            let without = attempt(false);
+            crate::docx_runs::NO_PATCH.store(false, std::sync::atomic::Ordering::Relaxed);
+            match without {
+                Ok(()) => Err(format!("LAGNING: {e}")),
+                Err(_) => Ok(()),
+            }
+        }
+    }
+}
+
+fn r_pick(r: &mut Rng) -> usize {
+    r.below(3)
 }
 
 fn run_case(kind: Kind, bytes: Vec<u8>, seed: u64, limit: Duration) -> Option<(String, String)> {
@@ -914,10 +1017,15 @@ fn word_slumpprov() {
             p.push(format!("{loc} | {}", msg.chars().take(160).collect::<String>()));
         }
     }));
+    // `KLADD_WORD_FUZZ_ONLY=<fall>`: kör bara det fallet (för att återskapa ett fel) och skriver hela felet.
+    let only: Option<usize> = std::env::var("KLADD_WORD_FUZZ_ONLY").ok().and_then(|v| v.parse().ok());
     let mut classes: BTreeMap<String, (usize, String)> = BTreeMap::new();
     let (mut hangs, mut max_mem) = (0, (0u64, 0usize));
     let hwm0 = vm_hwm_kb();
     for case in 0..n {
+        if only.is_some_and(|o| o != case) {
+            continue;
+        }
         let case_seed = seed.wrapping_mul(1_000_003).wrapping_add(case as u64);
         let mut r = Rng::new(case_seed);
         let (kind, f) = files[r.below(files.len())].clone();
@@ -932,6 +1040,10 @@ fn word_slumpprov() {
             max_mem = (grow, case);
         }
         if let Some((key, text)) = res {
+            println!("FEL fall {case} {kind:?} {} :: {}", f.file_name().unwrap().to_string_lossy(), key.chars().take(40).collect::<String>());
+            if only.is_some() {
+                println!("{text}");
+            }
             let e = classes.entry(key.clone()).or_insert((0, String::new()));
             e.0 += 1;
             if e.0 == 1 {
@@ -1189,4 +1301,30 @@ fn word_odt_spara_till() {
     let bytes = std::fs::read(f).unwrap();
     let op = open(Kind::Odt, &bytes).unwrap();
     std::fs::write(o, save(Kind::Odt, &op.markdown, &op).unwrap()).unwrap();
+}
+
+/// Felsökning: skriver `word/styles.xml` efter den lilla ändringen till `KLADD_WORD_OUT`.
+#[test]
+#[ignore]
+fn word_en_fil_andring_stilar() {
+    let (Some(f), Some(o)) = (std::env::var_os("KLADD_WORD_FILE"), std::env::var_os("KLADD_WORD_OUT")) else { return };
+    let bytes = std::fs::read(f).unwrap();
+    let op = open(Kind::Docx, &bytes).unwrap();
+    let edited = with_word_edit(&with_added(&op.markdown));
+    let out = save(Kind::Docx, &edited, &op).unwrap();
+    std::fs::write(o, part_str(&out, "word/styles.xml")).unwrap();
+}
+
+/// Klass (slumpprov): `w:after="999999999999999999999999999999990"` lästes som 5·10^31 pt och sidlayouten blev aldrig
+/// klar (hängning). Mått i twips begränsas nu till Words största (22 tum).
+#[test]
+fn orimligt_styckeavstand_hanger_inte_layouten() {
+    let base = crate::docx::write("TEST\n", "T", &|_| None, None).unwrap().bytes;
+    let doc = patch_part(&base, "word/document.xml", |x| {
+        x.replacen("<w:p>", "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"999999999999999999999999999999990\"/></w:pPr>", 1)
+    });
+    let l = crate::docx::read(&doc).unwrap();
+    let a: f64 = l.markdown.split("a=").nth(1).and_then(|r| r.split(['"', ' ']).next()).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    assert!(a <= 1584.0, "avståndet {a} begränsades inte: {}", l.markdown);
+    assert!(run_case(Kind::Docx, doc, 1, Duration::from_secs(30)).is_none(), "layouten blev inte klar");
 }

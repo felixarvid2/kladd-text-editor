@@ -14,6 +14,7 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 ### Rättat
 
 - **Word och ODT: ändrar du en text tappas inte längre språk, typsnittsdetaljer och interna länkar, och ODT behåller sina inställningar.** I ett .docx-stycke där bara texten ändrats (ingen ny fetstil, länk eller liknande) lagas originalstycket i stället för att skrivas om från Markdown: körningarnas språk (`w:lang`), typsnittsdetaljer (`w:rFonts`), teckenformatmallar, interna länkar (`w:anchor`), ritningar, bokmärken och kommentarsområden består, och ny text hamnar i körningen den skrevs i och ärver dess format. Ett avsnitts slut som måste skrivas från grunden (ny text sist i ett avsnitt) behåller originalets typ, spalter och rutnät. En .odt behåller `settings.xml`, `manifest.rdf`, miniatyren och verktygsfältskonfigurationen (`Configurations2/`) vid sparning, med rätta poster i manifestet. Se `docs/dev/korpus.md`.
+- **Word: orimligt styckeavstånd hänger inte längre sidlayouten.** Ett `w:after` eller `w:before` på 10^31 twips lästes som 5·10^31 punkter och layouten blev aldrig klar; mått i twips begränsas nu till Words största (22 tum).
 
 ## [2.18.0] – 2026-11-28
 

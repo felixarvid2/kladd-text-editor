@@ -215,9 +215,18 @@ fn common<T: PartialEq>(a: &[T], b: &[T]) -> (usize, usize) {
     (p, s)
 }
 
+/// Provens strömbrytare i processen (slumpprovet jämför med och utan lagning).
+#[cfg(test)]
+pub static NO_PATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Lagar originalstycket `orig` till det nyskrivna `made`. `old_key`/`new_key` är styckets Markdown före och efter
 /// ändringen; `tokens` är XML:en för markörerna i `old_key`, i ordning. `None` om ändringen inte är en ren textändring.
 pub fn patch(orig: &str, made: &str, old_key: &str, new_key: &str, tokens: &[&str]) -> Option<String> {
+    // Provens strömbrytare (jämförelse med och utan lagning): `KLADD_NO_PATCH=1`.
+    #[cfg(test)]
+    if std::env::var_os("KLADD_NO_PATCH").is_some() || NO_PATCH.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     let r = patch_inner(orig, made, old_key, new_key, tokens);
     if std::env::var_os("KLADD_PATCH_DEBUG").is_some() && r.is_none() {
         eprintln!("LAGNING AVSLAG\n  gammal: {old_key:?}\n  ny: {new_key:?}\n  orig: {}\n  made: {}", orig.chars().take(500).collect::<String>(), made.chars().take(400).collect::<String>());
@@ -254,6 +263,12 @@ fn patch_inner(orig: &str, made: &str, old_key: &str, new_key: &str, tokens: &[&
     let (p, s) = common(&eo.plain, &en.plain);
     let (a, b_old) = (p, eo.plain.len() - s);
     let ins: Vec<char> = en.plain[p..en.plain.len() - s].to_vec();
+    // Den plana skillnaden ska vara exakt det som skrevs i Markdown (annars skiljer sig originalets och det nyskrivna
+    // styckets text åt på fler ställen, t.ex. sammanslagna körningar, och lagningen skulle slå ihop och tappa format).
+    let (md_old, md_new): (&[char], &[char]) = (&ok[mp..ok.len() - ms], &nk[mp..nk.len() - ms]);
+    if eo.plain[a..b_old] != *md_old || ins != md_new {
+        bail!("plan skillnad skiljer sig från Markdown-ändringen");
+    }
     if ins.iter().any(|c| matches!(*c, '\t' | '\n' | FIXED)) {
         bail!(line!());
     }
@@ -371,6 +386,19 @@ mod tests {
         assert!(patch(P, &made("Hej länk slut"), "Hej länk slut", "Hej **länk** slut", &[]).is_none());
         // Samma text men annan Markdown.
         assert!(patch(P, &made("Hej länk slut"), "Hej länk slut", "Hej länk slut ", &[]).is_none());
+    }
+
+    /// Slumpprov: skiljer sig det nyskrivna styckets text från originalets på fler ställen än den skrivna ändringen
+    /// (sammanslagna körningar, ett tecken som saknas) ska stycket skrivas om, inte lagas (annars slås körningarna
+    /// ihop och formatet tappas).
+    #[test]
+    fn skillnad_utover_det_skrivna_ger_ingen_lagning() {
+        let orig = r#"<w:p><w:r><w:rPr><w:color w:val="FF0000"/></w:rPr><w:t>röd</w:t></w:r><w:r><w:t xml:space="preserve"> text</w:t></w:r></w:p>"#;
+        // Mellanslaget saknas i det nyskrivna stycket men inte i Markdown-ändringen.
+        assert!(patch(orig, &made("rödZtext"), "röd text", "rödZ text", &[]).is_none());
+        // Den rena ändringen lagas och behåller färgen.
+        let ok = patch(orig, &made("rödZ text"), "röd text", "rödZ text", &[]).unwrap();
+        assert!(ok.contains("FF0000") && ok.contains("rödZ"), "{ok}");
     }
 
     #[test]

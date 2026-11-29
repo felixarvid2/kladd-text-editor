@@ -133,11 +133,11 @@ impl St {
 
 /// Som `twips` men tillåter negativa värden (sammandraget teckenavstånd).
 fn twips_signed(v: Option<String>) -> Option<f32> {
-    v.and_then(|s| s.parse::<f32>().ok()).map(|t| (t / 20.0 * 100.0).round() / 100.0)
+    v.and_then(|s| s.parse::<f32>().ok()).filter(|t| t.is_finite()).map(|t| (t.clamp(-31_680.0, 31_680.0) / 20.0 * 100.0).round() / 100.0)
 }
 
 fn twips(v: Option<String>) -> Option<f32> {
-    v.and_then(|s| s.parse::<f32>().ok()).filter(|t| *t >= 0.0).map(|t| (t / 20.0 * 100.0).round() / 100.0)
+    v.and_then(|s| s.parse::<f32>().ok()).filter(|t| t.is_finite() && *t >= 0.0).map(|t| (t.min(31_680.0) / 20.0 * 100.0).round() / 100.0)
 }
 
 /// Läser formatmallarna ur `styles.xml`. `theme` ger typsnittet för ett temanamn (`majorHAnsi`).
