@@ -54,6 +54,11 @@ pub(crate) fn drawing_part_of(rels: &[package::Rel], data: Option<&Node>) -> Opt
     if let Some(r) = rel_id.and_then(|id| package::rel(rels, &id).map(|r| r.target.clone())) {
         return Some(r);
     }
+    // Utan hänvisning: bladets enda ritdel, om bladet bara har ett diagram (med två diagram, t.ex. en
+    // duplicerad ram vars ritdel tagits bort, hör den till det andra).
+    if rels.iter().filter(|r| r.kind == "diagramData").count() > 1 {
+        return None;
+    }
     let mut drawings = rels.iter().filter(|r| r.kind == "diagramDrawing");
     match (drawings.next(), drawings.next()) {
         (Some(d), None) => Some(d.target.clone()),
@@ -98,11 +103,19 @@ pub fn has_drawing(deck: &super::Deck, i: usize, gf: &Node) -> bool {
 /// Layoutmotorns ritdel för diagrammet i ramen (`sx`, `sy`: gruppernas skalning): (datamodellens
 /// del, ritdelens rot).
 pub fn lay_out_frame(deck: &super::Deck, i: usize, gf: &Node, sx: f64, sy: f64) -> Option<(String, Node)> {
+    lay_out_frame_with(deck, i, gf, sx, sy, None)
+}
+
+/// Som `lay_out_frame` med en annan datamodell (`data`, t.ex. under en redigering).
+pub(crate) fn lay_out_frame_with(deck: &super::Deck, i: usize, gf: &Node, sx: f64, sy: f64, data: Option<&Node>) -> Option<(String, Node)> {
     let slide = deck.slides.get(i)?;
     let gd = gf.path(&["a:graphic", "a:graphicData"])?;
     let ids = gd.child("dgm:relIds")?;
     let dm = data_part(&slide.rels, gd)?;
-    let data = deck.pkg.xml(&dm)?;
+    let data = match data {
+        Some(d) => d.clone(),
+        None => deck.pkg.xml(&dm)?,
+    };
     let part = |a: &str| ids.attr(a).and_then(|id| package::rel(&slide.rels, id)).and_then(|r| deck.pkg.xml(&r.target));
     let layout = part("r:lo")?;
     let (quick, colors) = (part("r:qs"), part("r:cs"));

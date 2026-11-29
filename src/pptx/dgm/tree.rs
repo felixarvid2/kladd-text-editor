@@ -1140,6 +1140,18 @@ impl<'a> Tree<'a> {
         }
     }
 
+    /// Datapunkterna en textnod med `presOf` på andra punkter visar (t.ex. barnen i `vList5`), också
+    /// de utan text, i ritordning: formens stycken tillhör dem (`edit_smartart.rs`). Tom när textnoden
+    /// visar sin egen punkt (`own_point`).
+    pub fn shown_points(&self, id: usize) -> Vec<usize> {
+        let n = &self.nodes[id];
+        if alg_type(n) != "tx" || self.own_point(id).is_some() {
+            return Vec::new();
+        }
+        let Some(po) = n.pres_of.filter(|po| po.attr("axis").is_some()) else { return Vec::new() };
+        self.m.select(n.pt, po).into_iter().filter(|p| matches!(self.m.pts[*p].kind, Kind::Node | Kind::Asst | Kind::Doc)).collect()
+    }
+
     pub fn text_points(&self, id: usize) -> Vec<(usize, usize)> {
         let n = &self.nodes[id];
         // Bara textalgoritmen ritar text; `presOf` på andra noder kopplar bara formen till punkten.

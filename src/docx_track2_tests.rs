@@ -108,11 +108,11 @@ fn character_format_change_is_read_as_fmt_and_written_back() {
     // Orört stycke: samma XML.
     let w = write(md, "t", &|_| None, l.source.as_ref()).unwrap();
     assert!(document(&w.bytes).contains(RUN_CHANGE));
-    // Omskrivet stycke: `w:rPrChange` skrivs igen med det gamla formatet.
+    // Ändrat stycke: `w:rPrChange` finns kvar med det gamla formatet (texten lagas i originalstycket).
     let md2 = md.replace("Text ", "Mer text ");
     let w = write(&md2, "t", &|_| None, l.source.as_ref()).unwrap();
     let doc = document(&w.bytes);
-    assert!(doc.contains("<w:rPrChange w:id=") && doc.contains("w:author=\"Ada\"") && doc.contains("<w:rPr></w:rPr></w:rPrChange>"), "{doc}");
+    assert!(doc.contains("<w:rPrChange w:id=") && doc.contains("w:author=\"Ada\"") && (doc.contains("<w:rPr></w:rPr></w:rPrChange>") || doc.contains("<w:rPr/></w:rPrChange>")), "{doc}");
     let back = read(&w.bytes).unwrap();
     assert!(back.markdown.contains("Mer text <fmt data-k=\"1\">**Fet**</fmt>") && back.markdown.contains("old=\";\""), "{}", back.markdown);
 }

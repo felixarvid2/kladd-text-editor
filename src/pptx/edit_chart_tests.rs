@@ -72,7 +72,7 @@ pub fn chart_xml(external: bool) -> String {
 
 /// Presentationen: en bild med diagrammet (inbäddad arbetsbok, eller länkad om `external`).
 pub fn deck_bytes(external: bool) -> Vec<u8> {
-    let ct = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>"#;
+    let ct = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/><Override PartName="/ppt/charts/style1.xml" ContentType="application/vnd.ms-office.chartstyle+xml"/><Override PartName="/ppt/charts/colors1.xml" ContentType="application/vnd.ms-office.chartcolorstyle+xml"/></Types>"#;
     let rels = format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{RELS}/officeDocument" Target="ppt/presentation.xml"/></Relationships>"#);
     let pres = format!(r#"<p:presentation {NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rIdM"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rIdS1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>"#);
     let pres_rels = format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rIdM" Type="{RELS}/slideMaster" Target="slideMasters/slideMaster1.xml"/><Relationship Id="rIdS1" Type="{RELS}/slide" Target="slides/slide1.xml"/></Relationships>"#);
@@ -88,8 +88,10 @@ pub fn deck_bytes(external: bool) -> Vec<u8> {
     let chart_rels = if external {
         format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{RELS}/oleObject" Target="file:///C:/Data/Frukt.xlsx" TargetMode="External"/></Relationships>"#)
     } else {
-        format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{RELS}/package" Target="../embeddings/Microsoft_Excel_Worksheet.xlsx"/></Relationships>"#)
+        format!(r#"<Relationships xmlns="{PKG}"><Relationship Id="rId1" Type="{RELS}/package" Target="../embeddings/Microsoft_Excel_Worksheet.xlsx"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle" Target="style1.xml"/><Relationship Id="rId3" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="colors1.xml"/></Relationships>"#)
     };
+    let style = r#"<cs:chartStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" id="201"/>"#;
+    let colors = r#"<cs:colorStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" meth="cycle" id="10"/>"#;
     let wb = workbook();
     let chart = chart_xml(external);
     let mut files: Vec<(&str, &[u8])> = vec![
@@ -107,6 +109,8 @@ pub fn deck_bytes(external: bool) -> Vec<u8> {
         ("ppt/charts/chart1.xml", chart.as_bytes()),
         ("ppt/charts/_rels/chart1.xml.rels", chart_rels.as_bytes()),
     ];
+    files.push(("ppt/charts/style1.xml", style.as_bytes()));
+    files.push(("ppt/charts/colors1.xml", colors.as_bytes()));
     if !external {
         files.push(("ppt/embeddings/Microsoft_Excel_Worksheet.xlsx", &wb));
     }
@@ -434,4 +438,47 @@ fn redigera_alla_diagram() {
         println!("  {p}");
     }
     assert!(problems.is_empty());
+}
+
+#[test]
+fn duplicerat_diagram_far_egna_delar() {
+    let bytes = deck_bytes(false);
+    // `KLADD_CHART_DECK=fil.pptx` sparar provpresentationen (för att prova i appen).
+    if let Some(p) = std::env::var_os("KLADD_CHART_DECK") {
+        let _ = std::fs::write(p, &bytes);
+    }
+    let deck = Deck::open(&bytes).unwrap();
+    let (index, id) = frame_index(&deck);
+    let mut s = Session::new(bytes, &deck);
+    let deck2 = s.apply(&deck, None, |t| super::edit_ops::duplicate_shape(t, 0, index, id).map(|_| ())).unwrap().unwrap().deck;
+    let (out, _) = s.save_bytes(&deck2, "pptx", "pptx").unwrap();
+    let errs = validate(&out);
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = entries(&out);
+    // Diagramdelen, stil- och färgdelarna och arbetsboken finns i två exemplar med egna namn.
+    for p in ["ppt/charts/chart2.xml", "ppt/charts/style2.xml", "ppt/charts/colors2.xml", "ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx"] {
+        assert!(e.contains_key(p), "{p} saknas: {:?}", e.keys().collect::<Vec<_>>());
+    }
+    let rels = String::from_utf8(e["ppt/charts/_rels/chart2.xml.rels"].clone()).unwrap();
+    assert!(rels.contains("style2.xml") && rels.contains("colors2.xml") && rels.contains("Microsoft_Excel_Worksheet1.xlsx"), "{rels}");
+    // Två ramar som pekar på var sin diagramdel.
+    let d = Deck::open(&out).unwrap();
+    let frames: Vec<_> = super::edit_ops::shapes(&d, 0).into_iter().filter(|s| s.kind == super::edit_ops::Kind::Frame).collect();
+    assert_eq!(frames.len(), 2);
+    let parts: Vec<String> = frames.iter().map(|f| edit_chart::chart_part(&d, 0, f.index).unwrap()).collect();
+    assert_ne!(parts[0], parts[1]);
+    // Kopians data ändras utan att originalet (eller dess arbetsbok) ändras.
+    let (_, data) = edit_chart::read_shape(&d, 0, frames[1].index).unwrap();
+    let mut data2 = data.clone();
+    data2.series[0].vals[0] = Some(99.0);
+    let mut s2 = Session::new(out.clone(), &d);
+    let d3 = s2.apply(&d, None, |t| edit_chart::write(t, 0, frames[1].index, &data2).map(|_| ())).unwrap().unwrap().deck;
+    let (_, a) = edit_chart::read_shape(&d3, 0, frames[0].index).unwrap();
+    let (_, b) = edit_chart::read_shape(&d3, 0, frames[1].index).unwrap();
+    assert_eq!((a.series[0].vals[0], b.series[0].vals[0]), (Some(1.0), Some(99.0)));
+    let (out3, _) = s2.save_bytes(&d3, "pptx", "pptx").unwrap();
+    assert!(validate(&out3).is_empty());
+    let e3 = entries(&out3);
+    assert_eq!(xlsx::read_cell(&e3["ppt/embeddings/Microsoft_Excel_Worksheet.xlsx"], "Sheet1", 2, 2), Some(CellVal::Num(1.0)));
+    assert_eq!(xlsx::read_cell(&e3["ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx"], "Sheet1", 2, 2), Some(CellVal::Num(99.0)));
 }

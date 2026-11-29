@@ -2,8 +2,8 @@
 //! rektanglar, ellipser, bågar, banor (`BeginPath` … `FillPath`/`StrokePath`/`SelectClipPath`),
 //! pennor, penslar, typsnitt och `ExtTextOutW`, bitmappar (`StretchDIBits`, `BitBlt`, `StretchBlt`,
 //! `SetDIBitsToDevice`, `AlphaBlend`), fönster/viewport, mappningslägen, världstransform,
-//! `SaveDC`/`RestoreDC` och rektangelklipp. EMF+ (i `GdiComment`) hoppas över: dubbla filer har alltid
-//! en EMF-reserv, och filer med bara EMF+ ritar då ingenting (anroparen visar en platshållare).
+//! `SaveDC`/`RestoreDC` och rektangelklipp. EMF+ (i `GdiComment`) hanteras av `plus.rs`, som också anropar
+//! `record` för GDI-posterna efter `GetDC`; `play` här är EMF-vägen (och reserven för dubbla filer).
 
 use super::super::scene::Affine;
 use super::dib;
@@ -175,7 +175,7 @@ pub fn play(bytes: &[u8], p: &mut Player<'_>) {
     }
 }
 
-fn record(typ: u32, r: &Rd<'_>, p: &mut Player<'_>) {
+pub fn record(typ: u32, r: &Rd<'_>, p: &mut Player<'_>) {
     match typ {
         // POLYBEZIER, POLYGON, POLYLINE, POLYBEZIERTO, POLYLINETO (32 bitar) och 16-bitarsvarianterna.
         2..=6 | 85..=89 => {

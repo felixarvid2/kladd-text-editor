@@ -82,3 +82,37 @@ Resultat före rättelserna (2 200 fall): en klass (docx utan `[Content_Types].x
 den andra rättelsen (3 200 fall): en klass (ODT-skrivaren skar en sträng mitt i ett flerbytetecken, 1 fall);
 efter (3 200 fall): inga. Ingen hängning och ingen minnesbomb (störst ökning per fall ca 120 MB). Samma
 flerbytetecken-fel hittades med sökning i `docx.rs` (fältinstruktioner) och rättades med.
+
+### Omgång 9: bevarande i ändrade stycken och i ODT (`docx_runs.rs`, `Source::for_odt`)
+
+- **Körningsbevarande ändring (`docx_runs::patch`).** När ett ändrat Word-stycke parats ihop med sitt originalstycke
+  (`Slot::Paired`) och ändringen bara är text (Markdown-raderna skiljer sig bara i vanliga tecken, ingen ny `*`, `[`,
+  `<` …, och markörerna är desamma) lagas originalets XML: den plana texten (texten i `w:t`, platshållare för tabb,
+  radbrytning, ritning och Kladds markörer) tas ur både originalet och det nyskrivna stycket, skillnaden är ett enda
+  stycke som ändras i `w:t`-elementen, och efteråt kontrolleras att den lagade XML:ens text är exakt den nya. Ny text
+  hamnar i körningen till vänster (annars till höger, förbi markörer) och ärver dess `w:rPr` och eventuella
+  `w:hyperlink`. Faller tillbaka på att skriva om stycket för tabeller (ny text vid en cellgräns kunde hamna i fel cell),
+  stycken med spårade ändringar, fotnotsreferenser och enkla fält, och för alla ändringar som kan beröra formatering.
+  Innehållskontroller med ett stycke (`sdt_parts`) lagas inuti sin kontroll.
+- **Avsnittsslut.** En avslutande `w:sectPr` som skrivs från grunden (nytt stycke sist i ett avsnitt) tas från
+  originalets `sectPr` i sin helhet i stället för att byggas om med bara sidhuvud och sidfot (typ, spalter och
+  `w:docGrid` tappades).
+- **ODT.** `Loaded::source` bär nu `settings.xml`, `manifest.rdf`, `Thumbnails/` och `Configurations2/` (och deras poster ur
+  `META-INF/manifest.xml`); `odt::write_keep` skriver dem och posterna. Miniatyren är den gamla (inaktuell men giltig).
+  `odt::write` utan original ger som förut en fil utan dem. `manifest.rdf` följer inte med om den pekar på delar som inte
+  följer med (`imathoptions.rdf` …): LibreOffice öppnar då inte filen (4 av 183 korpusfiler).
+- **Mätt med `word_bevarande`** (förlust utöver den oförändrade sparningen, `word/document.xml`): före 40 slag/309 st,
+  efter 24 slag/83 st. Kvar: stycken med spårade ändringar (`w:ins`/`w:del`), fotnotsreferenser och enkla fält
+  (`w:fldSimple` skrivs som vanligt fält: ingen förlust i innehållet), tabellceller (skrivs om som förut) och ändringar
+  som innehåller formatering. ODT: `settings.xml` och `manifest.rdf` saknades i 180 respektive 159 filer, nu i inga respektive 4; filer med tyst förlust
+  681 → 204 (resten är nedsparade bilder, inbäddade objekt och makron som redan fanns).
+- **Inte gjort:** `docx4j-NumberingIndents` (text som liknar XML med hakparenteser i listor tolkas om vid sparning).
+- **Slumpprov av lagningen.** `word_slumpprov` kör efter varje fall en ren textändring (1–3 märkord i vanlig text); den
+  sparade filen ska gå att läsa om, märkorden finnas en gång och texten minus märkorden vara exakt den en oförändrad
+  sparning ger. Skiljer sig texten körs samma ändring utan lagning (`docx_runs::NO_PATCH`): bara om den då är rätt
+  räknas det som ett fel i lagningen (de övriga är kända egenheter i hur ett ändrat stycke skrivs om). `KLADD_NO_PATCH=1`
+  stänger av lagningen, `KLADD_WORD_FUZZ_ONLY=<fall>` återskapar ett fall, `KLADD_WORD_TRACE=1` visar stegen.
+  Hittat och rättat: (1) lagningen kunde slå ihop körningar och tappa format när det nyskrivna styckets text skilde sig
+  från originalets på fler ställen än den skrivna ändringen (nu krävs att den plana skillnaden är exakt Markdown-
+  ändringen); (2) `w:after` på 10^31 twips hängde sidlayouten (mått begränsade till 31 680 twips).
+  Resultat: 4 200 fall (seed 61–66) utan fel; före rättelserna 3 lagningsfel och 1 hängning på 4 200 fall.

@@ -15,6 +15,7 @@ mod doc;
 mod epub;
 mod docx;
 mod docx_notes;
+mod docx_runs;
 mod docx_para;
 mod docx_styles;
 mod docx_tables;

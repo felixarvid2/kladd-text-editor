@@ -61,7 +61,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Bilden saknar formträd.", "The slide has no shape tree."),
     ("Formen finns inte längre.", "The shape no longer exists."),
     ("Bilden finns inte längre.", "The slide no longer exists."),
-    ("Diagram, SmartArt och inbäddade objekt kan inte dupliceras än (duplicera hela bilden i stället).", "Charts, SmartArt and embedded objects cannot be duplicated yet (duplicate the whole slide instead)."),
+    ("Inbäddade objekt kan inte dupliceras än (duplicera hela bilden i stället).", "Embedded objects cannot be duplicated yet (duplicate the whole slide instead)."),
     ("Textruta {n}", "TextBox {n}"),
     ("Bara PNG-, JPEG- och GIF-bilder kan infogas.", "Only PNG, JPEG and GIF images can be inserted."),
     ("Bilden kan inte läsas.", "The image cannot be read."),
@@ -183,4 +183,6 @@ pub const EN: &[(&str, &str)] = &[
     ("+ Serie", "+ Series"),
     ("Värden som inte är tal (röda) blir tomma.", "Values that are not numbers (red) become empty."),
     ("Diagrammet är länkat till en extern arbetsbok: bara diagrammets egna värden ändrades.", "The chart is linked to an external workbook: only the chart's own values were changed."),
+    // Omgång 9, SmartArt med flera noder och duplicering (w-psmart5).
+    ("Kladd kan inte lägga ut det här SmartArt-diagrammet, så noderna kan inte ändras (texten kan).", "Kladd cannot lay out this SmartArt diagram, so its nodes cannot be changed (the text can)."),
 ];

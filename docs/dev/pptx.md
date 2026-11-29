@@ -173,7 +173,7 @@ ersättningstypsnitt). LibreOffice 24.2 är renderad i samma behållare och har 
 Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
 
 - **Redigering:** gjord i omgång 3 och 5 (se *Redigering och sparande* och avsnitten för omgång 5 nedan). Kvar:
-  text i SmartArt-former som visar flera noder (se *Redigera SmartArt-text*) och i tabeller i grupper; `spAutoFit` i grupper; duplicera diagram/SmartArt som enskilda former;
+  text i tabeller i grupper; `spAutoFit` i grupper; duplicera inbäddade objekt (OLE) som enskild form (diagram och SmartArt: omgång 9);
   diagramdata: flernivåkategorier skrivs som en nivå, bubbelstorlekar och diagramtypen ändras inte (se
   *Redigera diagramdata*);
   marginaler, avstånd före/efter, radavstånd i punkter och andra numreringsscheman i formatraden; markering över flera tabellceller;
@@ -187,10 +187,12 @@ Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
   radar och datatabeller finns men saknar referensbilder från PowerPoint (se *Sekundäraxlar, trendlinjer,
   felstaplar, radar och datatabeller*);
   3D-diagrammen utan referensbilder (stapel/linje/yta) är inte kalibrerade (se *3D i diagram och former*).
-- **EMF/WMF:** `ExcludeClipRect`, fler regionoperationer, streckade/mönstrade penslar, `ETO_GLYPH_INDEX`, EMF+.
+- **EMF/WMF:** `ExcludeClipRect`, fler regionoperationer, streckade/mönstrade penslar, `ETO_GLYPH_INDEX`. EMF+: regionerna
+  xor/exkludera/komplement, riktiga streckmönster i penslar, bildattribut och effekter, relativa punkter, glyfnummer
+  i `DrawDriverString`, ändpilar (se *EMF+*).
 - **Tabeller:** lodrät text i celler låter inte raden växa; några val är inte prövade mot referensbilder (se
   avsnittet).
-- **Effekter:** oskärpa i spegling; tunna vikter, inre skugga och mjuka kanter i PDF:en; 3D-text (`sp3d` på
+- **Effekter:** oskärpa i spegling; tunna vikter, inre skugga och mjuka kanter i PDF:en; 3D-text i fler fall (`sp3d` på
   `a:bodyPr`), perspektiv och extrudering bortom en enkel affin förvrängning (se *3D i diagram och former*).
 - **SmartArt:** layoutmotorn (se *SmartArt-layout (omgång 3)* och *SmartArt: hierarkier och böjda kopplingar
   (omgång 5)*) används bara när ritdelen saknas eller är tom. Saknas: rutor som växer med texten när texten
@@ -201,7 +203,7 @@ Sammanställt efter omgång 7 (detaljer i respektive avsnitt nedan):
   släktträdet sämre och togs bort) och böjda kopplingar utan `…srcNode`-namn (`VerticalCurvedList`).
 - **Fyllningar:** `rotWithShape` för linjära övertoningar; stoppordningen i banövertoningar är inte verifierad
   (diagrambakgrunden i `msrc-eko19` blir för ljus); bildeffekterna `lum` m.fl. (`duotone` gjordes i omgång 5)
-- **Text:** `fontAlgn`, `buBlip`, WordArt (`prstTxWarp`), bindestreck, `buChar` med flera tecken (owasp-2010-es).
+- **Text:** `fontAlgn`, `buBlip`, WordArt (`prstTxWarp`: gjort i omgång 9 men utan referensbilder), bindestreck, `buChar` med flera tecken (owasp-2010-es).
 - **Typsnitt:** utan Microsofts typsnitt ligger Verdana-presentationerna ~0,05 lägre i jämförelsen (mätt i omgång 7);
   PowerPoints extra krympning utöver filens `fontScale` (cppcon20 bild 33) är oförklarad (se *Textkrympning och
   typsnittsmått (omgång 7, w-pfid3)*).
@@ -296,7 +298,7 @@ i formerna.
 `emf/` är en uppspelare för den vanliga delmängden av MS-EMF och MS-WMF, med Apache POI:s `hemf`/`hwmf` som
 förebild för beteendet (se `emf/NOTICE.md`): `records.rs` (EMF), `wmf.rs` (WMF med och utan `Placeable`-huvud),
 `player.rs` (ritytans tillstånd och operationerna), `dib.rs` (bitmappar). `media::metafile` spelar upp filen i
-bildens ram med `a:srcRect` (negativa värden ger luft); ritar uppspelningen inget (bara EMF+) används den
+bildens ram med `a:srcRect` (negativa värden ger luft); ritar uppspelningen inget används den
 största bitmappen eller platshållaren som förut. Bildformens egen fyllning (`p:pic/p:spPr`, inte en ärvd från
 layoutens platshållare) ritas nu bakom bilden
 (`render.rs`, några rader) — metafilerna i `cppcon15-stl-algorithms-mac` är genomskinliga och har en ljus
@@ -312,7 +314,7 @@ fyllning.
   `dx`-listans lägen, justering, vridning, understrykning), `StretchDIBits`/`BitBlt`/`StretchBlt`/
   `SetDIBitsToDevice`/`AlphaBlend` (och `BitBlt` utan källa som fyllning).
 - Inte gjort: regionoperationer utöver snitt/ersätt, `ExcludeClipRect`, streckmönster i penslar, rasteroperationer
-  utöver de vanligaste, text som glyfnummer (`ETO_GLYPH_INDEX`), EMF+.
+  utöver de vanligaste, text som glyfnummer (`ETO_GLYPH_INDEX`). EMF+ ritas av `plus.rs` (se *EMF+*).
 
 ### Resultat mot PowerPoint (diagram och EMF/WMF)
 
@@ -651,7 +653,7 @@ Presentationen kan ändras i redigeringsläget och sparas källbevarande. Module
 - **Referensmaterialet:** 257 bilder har övergångar (toning 147, genom svart/`p14:reveal` 81, torka 18, push 11) och
   614 klick-steg; alla 1 081 mål hittas i visningslistan (`anim_layers::tests::referensmaterialets_animeringar`,
   ignorerat, `KLADD_PPTX_REFS`).
-- **Kvar:** `p14`-övergångarnas egna utseenden (virvel, glitter …), riktiga färgbyten i betoningar (kräver
+- **Kvar:** `p14`-övergångarnas riktiga 3D (kub, vändning och prisma är 2D-approximationer), riktiga färgbyten i betoningar (kräver
   omrendering), val av skärm. (Morph, `iterate`, utlösare och ljud/video gjordes i omgång 4.)
 
 ## 3D i diagram och former (omgång 3)
@@ -1422,7 +1424,7 @@ markörlägena i `set_deck`, tangenterna i `text_keys`).
   hänvisningen borta; den nya noden syns i rätt ordning efter omläggningen och går att skriva i), ned/upp/ta bort
   och tangenterna. Det ignorerade `smartart_alla` (`KLADD_PPTX_SWEEP`) redigerar en nod och lägger till en nod i
   varje diagram i materialet, sparar, validerar och öppnar igen: 54 diagram, inga fel.
-- **Kvar:** SmartArt-text där en form visar flera noder (t.ex. `vList5`:s underpunkter); presentationspunkter och
+- **Kvar:** (text i former med flera noder gjordes i omgång 9) presentationspunkter och
   egen skala (`custScaleX`/`custScaleY`) för nya noder; SmartArt i grupper.
 
 ## Slumpprov (omgång 8, w-pfuzz)
@@ -1465,3 +1467,147 @@ ogiltig UTF-8 lästes av ritningen (mild tolk) men inte av redigeringens källbe
 bild) kopierade ett diagram utan relationer och `r:id` pekade på ingenting. `Txn::raw_rels` faller nu tillbaka på den
 milda tolken. Diagram-, arbetsboks-, SmartArt- och säkerhetskopieringsstegen gav inga paniker, hängningar eller ogiltiga
 filer. Provets `validate` returnerar nu ett fel för en trasig zip-post i stället för att panika.
+
+## Morph ord för ord och p14-övergångar (omgång 9)
+
+**`byWord` och `byChar`** (`morph.rs`): för par av former (`pair`) vars texter skiljer sig delas texten i delar med
+`anim_layers::split_units` (samma `ch`/`word` som `p:iterate`; `unit_scopes` väljer formerna, bara former och textrutor).
+Delarnas texter tas ur glyfkörningarna (`unit_texts`, numrerade som `piece_layers` för hela formens text), jämförs som
+tecken eller ord utan blanksteg efter, och paras med längsta gemensamma följd (`lcs`). Ett par av delar flyttas från sin
+plats på den gamla bilden till sin på den nya (som formpar, samma alfa), övriga delar följer formen och tonas ut respektive
+in, och formen utan texten (`LayerKind::Rest`) flyttas som ett vanligt par. Former som vrids, saknar delning (fler än 600 delar)
+eller vars texter är lika flyttas som hela objekt. `Op::part` (`Part::Whole`/`Rest`/`Unit`) väljer lager.
+Paren ritas nu intill varandra (`Plan::merged_order`: den gamla formen och den nya i samma lista) när paren ligger i samma
+ordning på båda bilderna, så att en bakgrund som paras inte lägger sig över paren ovanför; annars ligger hela den gamla
+bilden under hela den nya som förut. Ändpunkterna är exakta i båda fallen (provas, och för alla 65 morph-övergångar i
+materialet med alla tre sätten).
+
+**p14-övergångar** (`transition.rs`, 2D-approximationer som bitar med affina avbildningar): `Kind::Flip` (`flip`, `switch`:
+bladet vänds runt en lodrät eller vågrät axel), `Cube` (`cube`, `box`, `prism`: två sidor av en kub som pressas ihop),
+`Gallery` (`gallery`, `conveyor`, `ferris`: push med krympning), `Cells` (`honeycomb` sexhörningar, `glitter` romber, som växer
+fram i slumpad ordning), `Shred` (remsor som glider upp och ned), `Flash` (genom vitt, `Layer::White`), `Vortex` (gamla bilden
+snurrar och krymper), `Ripple` (cirkel som breder ut sig), `Fly` (`warp`, `flythrough`: gamla bilden flyger mot betraktaren)
+och `reveal` som `Pull` (genom svart bara med `thruBlk`). `random` och okända `p14`-element är fortfarande en toning. Provet
+`p14_övergångarna_börjar_med_gamla_bilden` kontrollerar att varje slag vid förloppet 0 visar gamla bilden på sin plats.
+**Kvar:** perspektiv i kub, vändning och prisma; vortex som remsor; ringarnas ringform; riktningen för `shred`/`vortex`/`ripple`.
+
+## EMF+ (omgång 9, w-pemf)
+
+`emf/plus.rs` (uppspelning och ritning) och `emf/plus_obj.rs` (objekten) spelar upp GDI+-posterna i
+`EMR_COMMENT` med signaturen `EMF+` (MS-EMFPLUS) genom samma `Player` som EMF/WMF: EMF+-ritning och GDI-ritning
+hamnar i en visningslista i postordning och delar klippbokföringen (`Player::emit_*`, `set_clips`).
+
+- **Val av väg** (`emf::render_inner`): har filen en `EmfPlusHeader` spelas den först med EMF+. Dubbel fil
+  (`EmfPlusDual`): EMF+ används bara om något ritades och `Outcome::unsupported == 0`, annars den oförändrade
+  EMF-uppspelningen. Fil med bara EMF+: EMF+ ritas alltid. Trasig EMF+ ger aldrig panik, bara reserv.
+- **Dubbla filer:** EMF-posterna mellan EMF+-posterna är kopior av dem och hoppas över, utom de efter `GetDC` fram
+  till nästa EMF+-post (där GDI ritar text m.m.; GDI-klippet sätts från EMF+-klippet i fönstrets början, därefter
+  styr GDI själv). I Office-filerna i materialet ligger nästan all text och många banor i `GetDC`-fönster.
+- **Objekt:** pensel (enfärgad, streck, struktur, linjär och banövertoning med matris, mjuka övergångar och
+  förinställda färger), penna (bredd och enhet, ändar, hörn, streckstil och egna streck, penselns färg), bana
+  (flyttal/16 bitar, längdkodade typer, Bézier, stäng), region (rektangel, bana, tom, oändlig, och/eller),
+  typsnitt, strängformat, bild (rå 32/24/16/8 bitar, PNG/JPEG/GIF via `image`, metafil som spelas upp rekursivt med
+  djupgräns 3). Objekt i flera bitar (`C`-flaggan, total storlek först i varje bit) sätts ihop.
+- **Ritning:** FillRects, DrawRects, FillPolygon, DrawLines, Fill/DrawEllipse, FillPie, DrawPie, DrawArc,
+  FillRegion (en bana), FillPath, DrawPath, Fill/DrawClosedCurve, DrawCurve (kardinal spline → Bézier), DrawBeziers,
+  DrawImage, DrawImagePoints, DrawString (justering, radbrytning, understrykning), DrawDriverString (med
+  `CmapLookup`), Clear.
+- **Tillstånd:** Set/Reset/Multiply/Translate/Scale/RotateWorldTransform (före eller efter), SetPageTransform
+  (enhet och skala; `LogicalDpi` ur huvudet), Save/Restore och Begin/EndContainer per stackindex, SetClipRect/Path/
+  Region (ersätt, snitt, förening av två banor), ResetClip.
+- **Mappning:** enhetens bildpunkter → samma `Mapping::Emf` som GDI (huvudets enhet och `rclFrame`). På de dubbla
+  filerna i materialet ligger EMF+ och EMF-reservens begränsningsrutor inom 1–2 bildpunkter från varandra.
+- **Räknas som ofullständigt** (`unsupported`, ger EMF-reserv i dubbla filer): okänd posttyp, trasigt eller saknat
+  objekt, relativa punkter, region xor/exkludera/komplement (approximeras), `DrawDriverString` med glyfnummer.
+  Ignoreras utan följder: kantutjämning, textläge, interpolation, sammansättningsläge, bildattribut, effekter.
+- **Material:** 30 av PowerPoint-filerna i nedladdningsmaterialet har EMF+ (26 olika), alla dubbla; inga
+  "bara EMF+". Proven med bara EMF+ bygger därför på handbyggda fixturer (`emf/plus_tests.rs`: poster → förväntade
+  element, dubbla filer med och utan `GetDC`, reserv vid okänd post, trasiga och avkortade poster).
+- **Kvar:** streckade penslar som riktiga mönster (idag en blandfärg), `OffsetClip`, förening/xor/exkludera av
+  godtyckliga regioner (kräver polygonalgebra), ändpilar och sammansatta linjer, bildattribut (färgnycklar, gamma),
+  effekter, vågrät/lodrät text i `StringFormat`, `StrokeFillPath`/Terminal Services-poster.
+
+## Duplicera diagram, WordArt-förvrängning och 3D-text (omgång 9)
+
+- **Duplicera diagram** (`Ctrl+D`, `edit_chart::duplicate_chart_part`, krok i `edit_ops::duplicate_shape`): en
+  `p:graphicFrame` med `c:chart` (även i `mc:AlternateContent`) kopieras med en egen diagramdel. Delen kopieras med
+  `copy_part` (samma som när en bild dupliceras): relationerna till stil- och färgdelarna (`chartStyle`,
+  `chartColorStyle`), den inbäddade arbetsboken (`package`), `themeOverride` och `userShapes` blir egna kopior
+  med nya namn (`chart2.xml`, `style2.xml`, `Microsoft_Excel_Worksheet1.xlsx` …) och innehållstyper, bilder och
+  externa länkar delas. Bilden får en ny relation och kopians `c:chart/@r:id` pekar på den. SmartArt och
+  inbäddade objekt dupliceras fortfarande inte som enskilda former.
+- **WordArt** (`warp.rs`, krok i `render.rs::text_body`): `a:bodyPr/a:prstTxWarp` med ECMA-376:s
+  `presetTextWarpDefinitions.xml` (40 förvrängningar, oförändrad fil i `geom/` med Ecmas notis i
+  `geom/NOTICE.md`; POI har ingen sådan fil). Banorna utvärderas med formernas formelmotor i textrutans storlek
+  med `prstTxWarp/a:avLst`. Glyfernas konturer (`raster::glyph_path`) flyttas till textrutans koordinater,
+  plattas ut (kurvor i 8 steg, långa linjer delade i 1/120 av textens storlek) och avbildas punkt för punkt:
+  - två eller fler banor: textens omslutande rektangel fyller höljet (övre och nedre bana; fler banor stegvis
+    uppifrån och ned);
+  - en bana: textens överkant hänger från banan när rutans mitt ligger under den (`textArchUp`), annars är banan
+    baslinjen (`textArchDown`); bokstäverna läggs ut längs banans längd och höjden längs normalen.
+  Glyferna blir fyllda banor (fetstil, kontur, understrykningar förvrängs med), och glyfkörningen står kvar
+  osynlig så att sökningen och PDF:ens textlager har texten. Mått mot PowerPoint saknas: ingen verklig WordArt
+  finns i materialet (se omgång 6); typsnittsstorleken hålls för banor och sträcks för höljen, vilket kan skilja
+  från PowerPoint för texter som inte fyller rutan.
+- **3D-text:** `a:bodyPr/a:scene3d` + `a:sp3d` ger samma effekter som på former (`bevel::effects_for`): fasning
+  framifrån, kontur och kameror med extrudering, ritade i ett lager över textens glyfer (även efter en
+  förvrängning). PDF: fasningen som rasteröverlägg, kameror som rasterbild (som former).
+- **Prov:** `warp.rs` (alla 40 förvrängningar ger en avbildning, `textPlain` är identiteten, `textInflate`
+  pöser, `textArchUp`/`textArchDown` hänger/står, utplattning och avbildning av banor, en egen presentation
+  med åtta förvrängningar och två 3D-texter genom hela ritvägen till raster och PDF, bågtextens bokstäver
+  följer bågen), `edit_chart_tests.rs` (duplicerat diagram: egna delar för diagram, stil, färger och
+  arbetsbok, `validate`, kopians data ändras utan att originalet eller dess arbetsbok ändras).
+- **Resultat:** jämförelseprovet mot `integ9` (1 124 bilder): ingen bild sämre, två bättre —
+  `psconf22-chasing-seconds` bild 14 0,8288 → 0,8340 och `msrc-eko19` bild 18 0,9540 → 0,9541; medel
+  0,889520 → 0,889525. `redigera_alla` och `redigera_alla_diagram` är gröna.
+
+## SmartArt med flera noder i en form och duplicera SmartArt (omgång 9)
+
+`edit_smartart.rs`; krokarna i `edit_view.rs` är desamma som i omgång 8 (`commit_text` anropar nu `remap`,
+`text_keys` anropar `key_target`). Duplicering: några rader i `edit_ops::duplicate_shape`.
+
+- **Vilka noder en form visar:** i PowerPoints ritdel punkterna som en `presOf`-koppling till formens
+  presentationspunkt kommer från, i `destOrd`-ordning. En form med en enda punkt som inte är
+  presentationspunktens egen nod (`presAssocID`, t.ex. det enda barnet i `vList5`) räknas som en form med flera
+  noder, så att formens nivå och punkt inte hamnar i datamodellen. Bara noder (och dokumentets punkt) räknas:
+  övergångarnas punkter visas av kopplingar och pilar och redigeras inte. I motorns ritdel står punkterna i attributet
+  `kladdPts` (`Tree::shown_points`: textnodens `presOf`-urval utan textfiltret; bara i minnet). Textnoder utan
+  text och utan form (en ny, tom nod i en layout utan formgeometri) läggs nu ut som osynliga former sist i
+  ritordningen, utan stil, så att de går att hitta och skriva i; utseendet ändras inte.
+- **Stycken → noder:** `prepare` går igenom formens noder; en nod med text (som motorns `Model::text`) har lika
+  många stycken som sin `dgm:t`, och texten måste vara densamma som formens stycken, annars redigeras formen inte
+  (allt eller inget). Noder utan text visas inte (motorn, oftast PowerPoint) eller som ett tomt stycke (ibland
+  PowerPoint); båda prövas. En ny, tom nod (efter `Enter`) får ett tomt stycke i modellen, med föregående styckes
+  format, och i en form där alla noder saknar text går det som skrivs till den första. Under redigeringen bär `Target::paras` noden för varje stycke; `remap` uppdaterar den vid varje
+  ändring: stycken med samma text före och efter det ändrade behåller sina noder, ändrade stycken får nodernas på
+  samma plats, och nya stycken (`Enter` mitt i ett stycke, inklistrade rader) nodens där de skrevs. Ett
+  sammanslaget stycke (`Backsteg` först i ett stycke) hör till den första noden; den andra blir tom.
+- **Skrivning:** varje nods stycken skrivs till dess `dgm:t` som ren text med nodens egen formatering (stycke-
+  och körningsformat ur nodens tidigare text, inte formens nivå och punkt; utan körningar, som i en ny nod,
+  styckets `endParaRPr`, annars får texten motorns storlek); en nod utan stycken får ett tomt stycke. Hela modellen skrivs till ritdelens `dsp:txBody` som i omgång 8. Formatraden ändrar därför bara den
+  sparade ritdelen i en sådan form (och inget när motorn ritar).
+- **Tangenter** (`key_target`): `Enter` i slutet av nodens sista stycke ger ett syskon efter noden, `Tab`/
+  `Skift+Tab` flyttar noden, `Backsteg`/`Delete` i en nod med ett enda, tomt stycke tar bort den. Efter ändringen
+  hittas noden i motorns ritdel (`target_of`), i egen form eller i en form med flera noder. Dokumentets punkt har
+  ingen förälder: tangenterna gör inget där. Kan motorn inte lägga ut det ändrade diagrammet
+  (`lay_out_frame_with` med den ändrade datamodellen ger `None`) görs ändringen inte och Kladd säger det, eftersom
+  diagrammet annars skulle försvinna när PowerPoints ritdel tas bort; texten går att ändra.
+- **Duplicera** (`Ctrl+D`, `copy_parts`): `duplicate_shape` släpper igenom SmartArt-ramar och anropar
+  `edit_smartart::copy_parts` för kopian. Datamodellen, layouten, snabbformatet och färgerna kopieras med
+  `edit_ops::copy_part` (nya delnamn, delarnas egna relationer följer med) och får nya relationer från bladet med
+  samma typer; kopians `dgm:relIds` pekar på dem. Den sparade ritdelen (`dsp:dataModelExt relId`) kopieras också
+  och kopians `relId` pekar på den nya relationen. `modelId` gäller inom datamodellen och behålls.
+  `smartart::drawing_part_of` tar inte längre bladets enda ritdel som reserv när bladet har flera diagram (efter en
+  ny nod i kopian har bladet bara originalets ritdel kvar, och kopian ska läggas ut av motorn).
+- **Prov** (`edit_smartart_tests.rs`): form med två noder och ritdel (text i rätt nod, `Enter` mitt i ett stycke,
+  ingen nivå eller punkt i datamodellen, ritdel och datamodell med samma text), tom nod som tomt stycke och ett
+  ensamt barn, form med tre noder ur motorn (`Enter`
+  ger ett syskon som går att skriva i, `Backsteg` i den tomma noden, `Tab`), `remap` (ihopslagning, tömt stycke,
+  inklistrade rader) och duplicering (egna delar och relationer, text i kopian, ny nod i kopian rör inte
+  originalets ritdel). Det ignorerade `smartart_alla` redigerar en form med en nod och en med flera i varje
+  diagram, lägger till en nod och skriver i den, och duplicerar varje SmartArt-ram; allt sparas, valideras och
+  öppnas igen: 74 former (22 med flera noder, ingen hoppades över), 4 diagram där motorn inte kan lägga ut det
+  ändrade diagrammet (inga nya noder), 60 duplicerade ramar, inga fel. Jämförelsen mot PowerPoint är oförändrad
+  (de osynliga formerna ritar inget).
+- **Kvar:** formatraden i former med flera noder (bara ritdelen); en sammanslagen nods tomma punkt tas inte bort;
+  presentationspunkter och egen skala för nya noder; SmartArt i grupper.

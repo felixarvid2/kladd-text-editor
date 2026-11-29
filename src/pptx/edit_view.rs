@@ -404,6 +404,10 @@ impl PptxTab {
         let Some(ts) = &self.edit.text else { return };
         let (sel, model, before) = (ts.sel, ts.model.clone(), ts.carets.as_ref().map(|c| c.text_h));
         if let Some(t) = ts.smart.clone() {
+            let t = super::edit_smartart::remap(t, &model);
+            if let Some(ts) = &mut self.edit.text {
+                ts.smart = Some(t.clone());
+            }
             self.apply(Some(format!("text:{}:{}:s{}", sel.slide, sel.id, t.pt)), |txn| super::edit_smartart::set_text(txn, &t, &model));
             return;
         }
@@ -478,8 +482,8 @@ impl PptxTab {
                         }
                     };
                     // SmartArt: Enter sist i noden, Tab och Delete/Backsteg i en tom nod ändrar noderna.
-                    if let Some(op) = ts.smart.as_ref().and_then(|_| super::edit_smartart::key_op(*key, shift, m.command, ts.caret == ts.model.end(), ts.model.text().is_empty())) {
-                        smart_op = ts.smart.clone().map(|t| (t, op));
+                    if let Some(op) = ts.smart.as_ref().and_then(|t| super::edit_smartart::key_target(t, &ts.model, ts.caret, *key, shift, m.command)) {
+                        smart_op = Some(op);
                         handled.push(k);
                         continue;
                     }

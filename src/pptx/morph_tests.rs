@@ -184,6 +184,76 @@ fn bild_utan_morph_påverkas_inte() {
     assert_eq!(Transition::of_slide(&d.slides[1].root).kind, Kind::Fade { black: false });
 }
 
+fn deck_by(by: &str, a_text: &str, b_text: &str) -> Deck {
+    let m = MORPH.replace("byObject", by);
+    let a = rect(2, "Text", 914400, 914400, 5486400, 914400, 0, "FFFF99", a_text);
+    let b = rect(2, "Text", 1828800, 3657600, 5486400, 914400, 0, "FFFF99", b_text);
+    Deck::open(&Builder::new().slide("", &a).slide("", &b).tail(&m).build()).unwrap()
+}
+
+fn by_sides(d: &Deck, by: MorphBy, w: u32, h: u32) -> (Side, Side) {
+    let (ia, ib) = (infos(d, 0), infos(d, 1));
+    let (sa, sb) = unit_scopes(&ia, &ib, by);
+    (Side::build_units(d, 0, &[], &sa, w, h), Side::build_units(d, 1, &[], &sb, w, h))
+}
+
+#[test]
+fn ord_för_ord_paras_med_längsta_gemensamma_följd() {
+    let d = deck_by("byWord", "hej världen nu", "världen hej igen");
+    assert_eq!(Transition::of_slide(&d.slides[1].root).kind, Kind::Morph(MorphBy::Word));
+    let (a, b) = by_sides(&d, MorphBy::Word, 360, 270);
+    let ta: Vec<&str> = a.units[&2].iter().map(|(_, t)| t.trim()).collect();
+    let tb: Vec<&str> = b.units[&2].iter().map(|(_, t)| t.trim()).collect();
+    assert_eq!(ta, vec!["hej", "världen", "nu"]);
+    assert_eq!(tb, vec!["världen", "hej", "igen"]);
+    let plan = plan_by(&a, &b, MorphBy::Word);
+    // Ett ord paras (följden är en lång), de övriga tonas.
+    let paired = plan.old.iter().filter(|p| matches!(p.part, Part::Unit(_)) && !p.fade).count();
+    let faded = plan.old.iter().filter(|p| p.fade).count();
+    assert_eq!((paired, faded), (1, 2));
+    // Ändpunkterna.
+    let stat = |i| raster::render(&render::slide_scene(&d, i), 360, 270).unwrap();
+    let p0 = compose(&plan, &a, &b, 0.0, 360, 270).unwrap();
+    let p1 = compose(&plan, &a, &b, 1.0, 360, 270).unwrap();
+    assert!(diff(&p0, &stat(0)) <= 2, "p=0: {}", diff(&p0, &stat(0)));
+    assert!(diff(&p1, &stat(1)) <= 2, "p=1: {}", diff(&p1, &stat(1)));
+    let mid = compose(&plan, &a, &b, 0.5, 360, 270).unwrap();
+    assert!(diff(&mid, &stat(0)) > 20 && diff(&mid, &stat(1)) > 20);
+}
+
+#[test]
+fn tecken_för_tecken_ändpunkter_och_antal() {
+    let d = deck_by("byChar", "abc", "cab");
+    let (a, b) = by_sides(&d, MorphBy::Char, 360, 270);
+    assert_eq!(a.units[&2].iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), vec!["a", "b", "c"]);
+    let plan = plan_by(&a, &b, MorphBy::Char);
+    // "ab" är en gemensam följd: två tecken flyttas, ett tonas ut.
+    assert_eq!(plan.old.iter().filter(|p| matches!(p.part, Part::Unit(_)) && !p.fade).count(), 2);
+    let stat = |i| raster::render(&render::slide_scene(&d, i), 360, 270).unwrap();
+    assert!(diff(&compose(&plan, &a, &b, 0.0, 360, 270).unwrap(), &stat(0)) <= 2);
+    assert!(diff(&compose(&plan, &a, &b, 1.0, 360, 270).unwrap(), &stat(1)) <= 2);
+}
+
+#[test]
+fn utan_delning_eller_vid_vridning_blir_det_hela_objekt() {
+    // Samma text: inga delar.
+    let d = deck_by("byWord", "lika", "lika");
+    let (ia, ib) = (infos(&d, 0), infos(&d, 1));
+    assert!(unit_scopes(&ia, &ib, MorphBy::Word).0.is_empty());
+    assert!(unit_scopes(&ia, &ib, MorphBy::Object).0.is_empty());
+}
+
+#[test]
+fn par_ritas_intill_varandra_när_ordningen_är_densamma() {
+    // En bakgrund som paras ska inte läggas över paret ovanför.
+    let a = rect(2, "Bakgrund", 0, 0, 9144000, 6858000, 0, "2E86AB", "") + &rect(3, "Boll", 914400, 914400, 914400, 914400, 0, "FFFFFF", "");
+    let b = rect(2, "Bakgrund", 0, 0, 9144000, 6858000, 0, "2E86AB", "") + &rect(3, "Boll", 4572000, 3429000, 914400, 914400, 0, "FFFFFF", "") + &rect(4, "Ny", 0, 0, 914400, 914400, 0, "00AA00", "");
+    let d = Deck::open(&Builder::new().slide("", &a).slide("", &b).tail(MORPH).build()).unwrap();
+    let (x, y) = (side(&d, 0, 72, 54), side(&d, 1, 72, 54));
+    let order: Vec<(Which, Option<u32>)> = plan(&x, &y).ops(0.3).iter().skip(2).map(|o| (o.which, o.shape)).collect();
+    assert_eq!(order, vec![(Which::Old, Some(2)), (Which::New, Some(2)), (Which::Old, Some(3)), (Which::New, Some(3)), (Which::New, Some(4))]);
+}
+
 /// Alla morph-övergångarna i materialet (`KLADD_PPTX_REFS`, mappar med `deck.pptx`): lagren renderas, planen
 /// bygger och bildrutorna är ändliga, och ändpunkterna är bild A och B.
 /// `KLADD_PPTX_REFS=… cargo test morph -- --ignored --nocapture`.
@@ -204,8 +274,11 @@ fn referensmaterialets_morph() {
                 continue;
             }
             total += 1;
-            let (a, b) = (Side::build(&deck, i - 1, &[], w, hh), Side::build(&deck, i, &[], w, hh));
-            let plan = plan(&a, &b);
+            // Alla tre sätten (objekt, ord, tecken) ska ge ändpunkter som stämmer.
+            for by in [MorphBy::Object, MorphBy::Word, MorphBy::Char] {
+            let (sa, sb) = unit_scopes(&infos(&deck, i - 1), &infos(&deck, i), by);
+            let (a, b) = (Side::build_units(&deck, i - 1, &[], &sa, w, hh), Side::build_units(&deck, i, &[], &sb, w, hh));
+            let plan = plan_by(&a, &b, by);
             let pairs = pair(&a.infos, &b.infos).iter().flatten().count();
             paired += pairs;
             shapes += b.infos.len();
@@ -217,7 +290,8 @@ fn referensmaterialets_morph() {
             let (e0, e1) = (stray(&compose(&plan, &a, &b, 0.0, w, hh).unwrap(), &stat(i - 1)), stray(&compose(&plan, &a, &b, 1.0, w, hh).unwrap(), &stat(i)));
             if e0 > 0.02 || e1 > 0.02 {
                 bad_end += 1;
-                println!("{} bild {}: ändpunkterna avviker {e0} / {e1}", p.display(), i + 1);
+                println!("{} bild {} ({by:?}): ändpunkterna avviker {e0} / {e1}", p.display(), i + 1);
+            }
             }
         }
     }

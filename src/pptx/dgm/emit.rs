@@ -495,11 +495,15 @@ impl Emitter<'_, '_, '_, '_> {
     /// i någon form (då är reserven, datamodellens text som punktlista, bättre).
     pub fn emit(&self) -> Option<Node> {
         let t = self.tree;
-        let mut drawn: Vec<usize> = (0..t.nodes.len()).filter(|i| t.paths.contains_key(i) || (t.draws(*i) && t.nodes[*i].rect.w > 0.01 && t.nodes[*i].rect.h > 0.01)).collect();
+        let sized = |i: usize| t.nodes[i].rect.w > 0.01 && t.nodes[i].rect.h > 0.01;
+        let mut drawn: Vec<usize> = (0..t.nodes.len()).filter(|i| t.paths.contains_key(i) || (t.draws(*i) && sized(*i))).collect();
         // Linjerna först (under formerna); `zOrderOff` flyttar formen framåt eller bakåt.
         let z = |i: usize| if t.paths.contains_key(&i) { i64::MIN } else { t.nodes[i].shape.and_then(|s| s.attr_i64("zOrderOff")).unwrap_or(0) };
         drawn.sort_by_key(|i| z(*i));
         let refs = self.style_refs(&drawn);
+        // Textnoder utan text och utan form ritas inte men finns med sist (osynliga, utan stil), så att
+        // en tom nod går att skriva i (`edit_smartart.rs`).
+        drawn.extend((0..t.nodes.len()).filter(|i| !t.paths.contains_key(i) && !t.draws(*i) && sized(*i) && (t.own_point(*i).is_some() || !t.shown_points(*i).is_empty())));
         let mut pending: Vec<Pending> = Vec::new();
         let mut out = Vec::new();
         for &id in &drawn {
@@ -612,6 +616,11 @@ impl Emitter<'_, '_, '_, '_> {
             // Datapunkten formen visar (för redigeringen, `edit_smartart.rs`; skrivs aldrig till filen).
             if let Some(p) = t.own_point(id) {
                 sp.attrs.push(("kladdPt".into(), t.m.pts[p].id.to_owned()));
+            } else {
+                let shown: Vec<&str> = t.shown_points(id).into_iter().map(|p| t.m.pts[p].id).collect();
+                if !shown.is_empty() {
+                    sp.attrs.push(("kladdPts".into(), shown.join(" ")));
+                }
             }
             // Platshållare för en bild (`blipPhldr`): PowerPoints bildsymbol mitt i formen.
             let picture = prst.is_some() && shape.is_some_and(|s| s.attr_bool("blipPhldr").unwrap_or(false));

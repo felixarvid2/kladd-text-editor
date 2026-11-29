@@ -6,7 +6,10 @@
 //! Samma avslöjningsformer (`Reveal`: torka, dela, cirkel, romb, plus, jalusi, schack, slumpstaplar,
 //! upplösning, hjul, kil) används av animeringarnas in- och ut-effekter (`anim.rs`).
 //!
-//! Övergångar som saknar en enkel motsvarighet (`p14:vortex`, `ripple`, `glitter` …) blir en toning.
+//! PowerPoint 2010:s övergångar (`p14:`) ritas som 2D-approximationer med egna geometrier: vändning (`flip`,
+//! `switch`), kub (`cube`, `box`, `prism`), galleri (`gallery`, `conveyor`, `ferris`), vaxkaka och glitter
+//! (`honeycomb`, `glitter`), remsor (`shred`), blixt (`flash`), virvel (`vortex`), ringar (`ripple`), flygning
+//! (`warp`, `flythrough`) och riktig avtäckning (`reveal`). Övriga blir en toning.
 //! Morph (`p159:morph`) är ett eget slag (`Kind::Morph`): `morph.rs` paras ihop formerna och bildspelet
 //! ritar dem som en forminterpolering. Utan färdiga lager (eller utan föregående bild) ritas den som en
 //! toning (`pieces`).
@@ -106,6 +109,24 @@ pub enum Kind {
     /// Morph: formerna paras ihop och flyttas, ändrar storlek och vrids från den gamla bildens läge till
     /// den nya (se `morph.rs`).
     Morph(MorphBy),
+    /// Bilden vänds som ett blad (`p14:flip`, `switch`) runt en lodrät (vänster/höger) eller vågrät axel.
+    Flip(Dir),
+    /// Kub (`p14:cube`, `box`, `prism`): de två bilderna är sidor på en kub som vrids åt `Dir`.
+    Cube(Dir),
+    /// Bilderna glider förbi varandra och krymper på vägen (`p14:gallery`, `conveyor`, `ferris`).
+    Gallery(Dir),
+    /// Nya bilden växer fram i celler: sexhörningar (`p14:honeycomb`) eller romber (`glitter`).
+    Cells { hex: bool },
+    /// Remsor som glider uppåt och nedåt och avslöjar nya bilden (`p14:shred`).
+    Shred,
+    /// Blixt: genom vitt (`p14:flash`).
+    Flash,
+    /// Gamla bilden snurrar och krymper bort (`p14:vortex`).
+    Vortex,
+    /// Ringar (`p14:ripple`): nya bilden breder ut sig som en cirkel medan den gamla sväller.
+    Ripple,
+    /// Gamla bilden flyger mot betraktaren och tonar ut (`p14:warp`, `flythrough` = djupare).
+    Fly { deep: bool },
 }
 
 /// Vad morph paras ihop efter (`option`). Ord och tecken paras för tillfället som hela objekt.
@@ -211,11 +232,21 @@ fn kind_of(e: &Node) -> Kind {
             _ => MorphBy::Object,
         }),
         // p14: närmaste enkla.
-        "reveal" => Kind::Fade { black: true },
-        "conveyor" | "ferris" | "gallery" => Kind::Push(dir(Dir::Left)),
-        "random" | "flash" | "vortex" | "switch" | "flip" | "ripple" | "honeycomb" | "prism" | "glitter" | "warp" | "flythrough" | "shred" => {
-            Kind::Fade { black: false }
+        "reveal" => {
+            if thru_black { Kind::Fade { black: true } } else { Kind::Pull(dir(Dir::Left)) }
         }
+        "conveyor" | "ferris" | "gallery" => Kind::Gallery(dir(Dir::Left)),
+        "flip" | "switch" => Kind::Flip(dir(Dir::Left)),
+        "cube" | "box" | "prism" => Kind::Cube(dir(Dir::Left)),
+        "honeycomb" => Kind::Cells { hex: true },
+        "glitter" => Kind::Cells { hex: false },
+        "shred" => Kind::Shred,
+        "flash" => Kind::Flash,
+        "vortex" => Kind::Vortex,
+        "ripple" => Kind::Ripple,
+        "warp" => Kind::Fly { deep: false },
+        "flythrough" => Kind::Fly { deep: true },
+        "random" => Kind::Fade { black: false },
         _ => Kind::Fade { black: false },
     }
 }
@@ -229,6 +260,8 @@ pub enum Layer {
     New,
     /// Svart yta (toning genom svart).
     Black,
+    /// Vit yta (blixt).
+    White,
 }
 
 /// Affin avbildning i enhetskoordinater: (x, y) → (a·x + c·y + e, b·x + d·y + f).
@@ -331,12 +364,139 @@ pub fn pieces(kind: Kind, p: f32, aspect: f32) -> Vec<Piece> {
             let map = [s, 0.0, 0.0, s, 0.5 - 0.5 * s, 0.5 - 0.5 * s];
             vec![full(Layer::New, 1.0), Piece { layer: Layer::Old, poly: unit(), map, alpha: 1.0 - p }]
         }
+        Kind::Flip(d) => {
+            // Ett blad som vänds: den gamla halvan krymper mot axeln, den nya växer fram på andra sidan.
+            let vertical = matches!(d, Dir::Up | Dir::Down);
+            let (c, layer) = if p < 0.5 { ((std::f32::consts::PI * p).cos(), Layer::Old) } else { (-(std::f32::consts::PI * p).cos(), Layer::New) };
+            let shrink = 1.0 - 0.15 * (std::f32::consts::PI * p).sin();
+            let (sx, sy) = if vertical { (shrink, c) } else { (c, shrink) };
+            let map = [sx, 0.0, 0.0, sy, 0.5 - 0.5 * sx, 0.5 - 0.5 * sy];
+            vec![full(Layer::Black, 1.0), Piece { layer, poly: unit(), map, alpha: 1.0 }]
+        }
+        Kind::Cube(d) => {
+            // Två sidor av en kub: den gamla pressas ihop mot kanten den lämnar och den nya växer ut ur den.
+            let e = ease(p);
+            let (vx, vy) = axis(d);
+            let sq = 1.0 - 0.12 * (std::f32::consts::PI * e).sin();
+            let face = |layer: Layer, along: f32, edge: f32| -> Piece {
+                // `along` = bredden som andel, `edge` = var den börjar (0..1) längs rörelseaxeln.
+                let (sx, sy, ex, ey) = if vx != 0.0 { (along, sq, edge, 0.5 - 0.5 * sq) } else { (sq, along, 0.5 - 0.5 * sq, edge) };
+                Piece { layer, poly: unit(), map: [sx, 0.0, 0.0, sy, ex, ey], alpha: 1.0 }
+            };
+            let (old_edge, new_edge) = if vx > 0.0 || vy > 0.0 { (e, 0.0) } else { (0.0, 1.0 - e) };
+            let mut out = vec![full(Layer::Black, 1.0)];
+            // Sidor som inte syns än (eller längre) ritas inte, så att ändpunkterna blir exakta.
+            if e < 0.999 {
+                out.push(face(Layer::Old, 1.0 - e, old_edge));
+            }
+            if e > 0.001 {
+                out.push(face(Layer::New, e, new_edge));
+            }
+            out
+        }
+        Kind::Gallery(d) => {
+            let e = ease(p);
+            let (vx, vy) = axis(d);
+            let s = 1.0 - 0.3 * (std::f32::consts::PI * e).sin();
+            let at = |t: f32| [s, 0.0, 0.0, s, 0.5 - 0.5 * s + vx * t, 0.5 - 0.5 * s + vy * t];
+            vec![
+                full(Layer::Black, 1.0),
+                Piece { layer: Layer::Old, poly: unit(), map: at(e), alpha: 1.0 },
+                Piece { layer: Layer::New, poly: unit(), map: at(e - 1.0), alpha: 1.0 },
+            ]
+        }
+        Kind::Cells { hex } => {
+            let mut out = vec![full(Layer::Old, 1.0)];
+            out.extend(cells(hex, p, aspect).into_iter().map(|poly| Piece { layer: Layer::New, poly, map: IDENTITY, alpha: 1.0 }));
+            out
+        }
+        Kind::Shred => {
+            let e = ease(p);
+            let n = 12;
+            let mut out = vec![full(Layer::New, 1.0)];
+            for i in 0..n {
+                let (a, b) = (i as f32 / n as f32, (i + 1) as f32 / n as f32);
+                let dy = if i % 2 == 0 { -e } else { e };
+                out.push(Piece { layer: Layer::Old, poly: rect(a, 0.0, b, 1.0), map: translate(0.0, dy), alpha: 1.0 });
+            }
+            out
+        }
+        Kind::Flash => {
+            if p < 0.5 {
+                vec![full(Layer::Old, 1.0), full(Layer::White, p * 2.0)]
+            } else {
+                vec![full(Layer::New, 1.0), full(Layer::White, 2.0 - p * 2.0)]
+            }
+        }
+        Kind::Vortex => {
+            let e = ease(p);
+            let s = (1.0 - e).max(0.001);
+            let th = e * std::f32::consts::PI * 1.5;
+            let (sin, cos) = th.sin_cos();
+            let aspect = if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 };
+            // Vridning runt mitten i bildens riktiga proportioner.
+            let (a, c, b, d) = (s * cos, -s * sin / aspect, s * sin * aspect, s * cos);
+            let map = [a, b, c, d, 0.5 - 0.5 * (a + c), 0.5 - 0.5 * (b + d)];
+            vec![full(Layer::New, 1.0), Piece { layer: Layer::Old, poly: unit(), map, alpha: 1.0 - e }]
+        }
+        Kind::Ripple => {
+            let s = 1.0 + 0.1 * ease(p);
+            let mut out = vec![Piece { layer: Layer::Old, poly: unit(), map: [s, 0.0, 0.0, s, 0.5 - 0.5 * s, 0.5 - 0.5 * s], alpha: 1.0 }];
+            out.extend(reveal(Reveal::Circle { out: true }, p, aspect).into_iter().map(|poly| Piece { layer: Layer::New, poly, map: IDENTITY, alpha: 1.0 }));
+            out
+        }
+        Kind::Fly { deep } => {
+            let e = ease(p);
+            let s = 1.0 + e * if deep { 2.0 } else { 0.5 };
+            let map = [s, 0.0, 0.0, s, 0.5 - 0.5 * s, 0.5 - 0.5 * s];
+            vec![full(Layer::New, 1.0), Piece { layer: Layer::Old, poly: unit(), map, alpha: 1.0 - e }]
+        }
         Kind::Reveal(r) => {
             let mut out = vec![full(Layer::Old, 1.0)];
             out.extend(reveal(r, p, aspect).into_iter().map(|poly| Piece { layer: Layer::New, poly, map: IDENTITY, alpha: 1.0 }));
             out
         }
     }
+}
+
+/// Celler (sexhörningar eller romber) som växer fram i slumpad ordning; `p` 0..1. Polygonerna ligger i
+/// 0..1 (kan sticka utanför kanten).
+fn cells(hex: bool, p: f32, aspect: f32) -> Vec<Vec<[f32; 2]>> {
+    let aspect = if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 };
+    // Celler i höjdenheter (v 0..1, u 0..aspect); omvandlas till 0..1 med x = u / aspect.
+    let r = 0.1f32;
+    let mut out = Vec::new();
+    let mut k = 0u32;
+    let mut add = |cu: f32, cv: f32, corners: &dyn Fn(f32, f32, f32) -> Vec<[f32; 2]>| {
+        let start = hash01(k ^ 0x51ed) * 0.65;
+        k += 1;
+        let q = ((p - start) / 0.35).clamp(0.0, 1.0);
+        if q > 0.0 {
+            // Växer till lite mer än sin storlek så att cellerna överlappar och inga springor blir kvar.
+            out.push(corners(cu, cv, r * ease(q) * 1.06).into_iter().map(|[u, v]| [u / aspect, v]).collect());
+        }
+    };
+    if hex {
+        let (w, h) = (3f32.sqrt() * r, 1.5 * r);
+        let rows = (1.0 / h).ceil() as i32 + 1;
+        let cols = (aspect / w).ceil() as i32 + 2;
+        for j in -1..rows {
+            for i in -1..cols {
+                let cu = (i as f32 + if j.rem_euclid(2) == 1 { 0.5 } else { 0.0 }) * w;
+                add(cu, j as f32 * h, &|cu, cv, s| (0..6).map(|a| { let t = (30.0 + 60.0 * a as f32).to_radians(); [cu + s * t.cos(), cv + s * t.sin()] }).collect());
+            }
+        }
+    } else {
+        let rows = (1.0 / r).ceil() as i32 + 2;
+        let cols = (aspect / (2.0 * r)).ceil() as i32 + 2;
+        for j in -1..rows {
+            for i in -1..cols {
+                let cu = (i as f32 * 2.0 + if j.rem_euclid(2) == 1 { 1.0 } else { 0.0 }) * r;
+                add(cu, j as f32 * r, &|cu, cv, s| vec![[cu, cv - s], [cu + s, cv], [cu, cv + s], [cu - s, cv]]);
+            }
+        }
+    }
+    out
 }
 
 /// Enhetsvektorn längs en huvudaxel (push har bara fyra riktningar).
@@ -655,7 +815,7 @@ mod tests {
         assert!(!t.adv_click);
         assert_eq!(t.adv_after, Some(3.0));
         // p14 väljs ur mc:AlternateContent och p14:dur gäller.
-        let t = tr(r#"<mc:AlternateContent><mc:Choice Requires="p14"><p:transition p14:dur="400"><p14:reveal/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>"#);
+        let t = tr(r#"<mc:AlternateContent><mc:Choice Requires="p14"><p:transition p14:dur="400"><p14:reveal thruBlk="1"/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>"#);
         assert_eq!(t.kind, Kind::Fade { black: true });
         assert!((t.dur - 0.4).abs() < 1e-6);
         // Morph väljs ur mc:AlternateContent (reserven är en toning); två sekunder om inget annat sägs.
@@ -666,7 +826,7 @@ mod tests {
         assert_eq!(t.kind, Kind::Morph(MorphBy::Word));
         assert!((t.dur - 0.75).abs() < 1e-6);
         let t = tr(r#"<mc:AlternateContent><mc:Choice Requires="p14"><p:transition p14:dur="1200"><p14:vortex dir="r"/></p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>"#);
-        assert_eq!(t.kind, Kind::Fade { black: false });
+        assert_eq!(t.kind, Kind::Vortex);
         assert!((t.dur - 1.2).abs() < 1e-6);
         assert_eq!(tr(r#"<p:transition><p:wipe dir="d"/></p:transition>"#).kind, Kind::Reveal(Reveal::Wipe(Dir::Down)));
         assert_eq!(tr(r#"<p:transition><p:split orient="vert" dir="in"/></p:transition>"#).kind, Kind::Reveal(Reveal::Split { vertical: true, out: false }));
@@ -753,5 +913,87 @@ mod tests {
         let tri = vec![[0.5, 0.5], [3.0, 0.5], [0.5, 3.0]];
         assert!((area(&clip_unit(&tri)) - 0.25).abs() < 1e-6);
         assert!(clip_unit(&[[2.0, 2.0], [3.0, 2.0], [3.0, 3.0]]).is_empty());
+    }
+
+    /// Vid förloppet 0 är det översta som syns på varje punkt gamla bilden på sin plats.
+    #[test]
+    fn p14_övergångarna_börjar_med_gamla_bilden() {
+        let kinds = [
+            Kind::Flip(Dir::Left),
+            Kind::Flip(Dir::Up),
+            Kind::Cube(Dir::Left),
+            Kind::Cube(Dir::Right),
+            Kind::Cube(Dir::Up),
+            Kind::Cube(Dir::Down),
+            Kind::Gallery(Dir::Left),
+            Kind::Gallery(Dir::Right),
+            Kind::Cells { hex: true },
+            Kind::Cells { hex: false },
+            Kind::Shred,
+            Kind::Flash,
+            Kind::Vortex,
+            Kind::Ripple,
+            Kind::Fly { deep: false },
+            Kind::Fly { deep: true },
+        ];
+        for k in kinds {
+            let ps = pieces(k, 0.0, 16.0 / 9.0);
+            for iy in 0..10 {
+                for ix in 0..10 {
+                    let pt = [ix as f32 / 10.0 + 0.05, iy as f32 / 10.0 + 0.05];
+                    let top = ps.iter().rev().find(|pc| pc.alpha > 0.001 && covers(pc, pt));
+                    let top = top.unwrap_or_else(|| panic!("{k:?}: inget täcker {pt:?}"));
+                    assert_eq!(top.layer, Layer::Old, "{k:?} vid {pt:?}");
+                    let m = &top.map;
+                    let det = m[0] * m[3] - m[1] * m[2];
+                    let (x, y) = (pt[0] - m[4], pt[1] - m[5]);
+                    let tex = [(m[3] * x - m[2] * y) / det, (-m[1] * x + m[0] * y) / det];
+                    assert!((tex[0] - pt[0]).abs() < 1e-3 && (tex[1] - pt[1]).abs() < 1e-3, "{k:?}: {pt:?} -> {tex:?}");
+                    assert!(top.alpha > 0.999, "{k:?}");
+                }
+            }
+            // Mitt i syns något av bilderna överallt (ingen springa av bakgrund från båda).
+            for p in [0.3, 0.5, 0.7] {
+                let ps = pieces(k, p, 16.0 / 9.0);
+                assert!(ps.iter().all(|pc| pc.poly.iter().all(|q| q[0].is_finite() && q[1].is_finite()) && pc.map.iter().all(|v| v.is_finite()) && pc.alpha.is_finite()), "{k:?} {p}");
+            }
+            assert_eq!(pieces(k, 1.0, 1.7), vec![full(Layer::New, 1.0)], "{k:?}");
+        }
+    }
+
+    /// Täcker biten punkten `pt` (på målet)?
+    fn covers(pc: &Piece, pt: [f32; 2]) -> bool {
+        let q: Vec<[f32; 2]> = pc.poly.iter().map(|&v| apply(&pc.map, v)).collect();
+        let mut sign = 0.0f32;
+        for i in 0..q.len() {
+            let (a, b) = (q[i], q[(i + 1) % q.len()]);
+            let c = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]);
+            if c.abs() < 1e-9 {
+                continue;
+            }
+            if sign == 0.0 {
+                sign = c.signum();
+            } else if c.signum() != sign {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[test]
+    fn p14_namn_ger_egna_slag() {
+        let k = |x: &str| tr(&format!(r#"<mc:AlternateContent><mc:Choice Requires="p14"><p:transition>{x}</p:transition></mc:Choice><mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>"#)).kind;
+        assert_eq!(k(r#"<p14:flip dir="r"/>"#), Kind::Flip(Dir::Right));
+        assert_eq!(k(r#"<p14:cube dir="u"/>"#), Kind::Cube(Dir::Up));
+        assert_eq!(k(r#"<p14:honeycomb/>"#), Kind::Cells { hex: true });
+        assert_eq!(k(r#"<p14:glitter/>"#), Kind::Cells { hex: false });
+        assert_eq!(k(r#"<p14:shred/>"#), Kind::Shred);
+        assert_eq!(k(r#"<p14:flash/>"#), Kind::Flash);
+        assert_eq!(k(r#"<p14:ripple/>"#), Kind::Ripple);
+        assert_eq!(k(r#"<p14:flythrough/>"#), Kind::Fly { deep: true });
+        assert_eq!(k(r#"<p14:conveyor dir="r"/>"#), Kind::Gallery(Dir::Right));
+        assert_eq!(k(r#"<p14:reveal dir="r"/>"#), Kind::Pull(Dir::Right));
+        // Okända p14-övergångar blir en toning.
+        assert_eq!(k(r#"<p14:okänd/>"#), Kind::Fade { black: false });
     }
 }

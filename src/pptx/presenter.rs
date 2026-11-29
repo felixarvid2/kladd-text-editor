@@ -648,9 +648,11 @@ impl ShowView {
                             match (piece.layer, old) {
                                 (Layer::New, _) => self.paint_slide(painter, slide_rect, cur, Some(&piece.poly), &piece.map, piece.alpha),
                                 (Layer::Old, Some(o)) => self.paint_slide(painter, slide_rect, o, Some(&piece.poly), &piece.map, piece.alpha),
-                                (Layer::Old, None) | (Layer::Black, _) => {
+                                (Layer::Old, None) | (Layer::Black, _) | (Layer::White, _) => {
                                     let pts: Vec<Pos2> = piece.poly.iter().map(|&q| unit_to_screen(slide_rect, transition::apply(&piece.map, q))).collect();
-                                    painter.add(egui::Shape::convex_polygon(pts, Color32::from_black_alpha((piece.alpha * 255.0) as u8), egui::Stroke::NONE));
+                                    let a = (piece.alpha * 255.0) as u8;
+                                    let color = if piece.layer == Layer::White { Color32::from_white_alpha(a) } else { Color32::from_black_alpha(a) };
+                                    painter.add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
                                 }
                             }
                         }
@@ -839,7 +841,7 @@ impl ShowView {
         let cv = self.canvas(painter, rect, &m.old, None, &transition::IDENTITY);
         for op in m.plan.ops(p) {
             let (prep, st) = if op.which == morph::Which::Old { (&m.old, old) } else { (&m.new, cur) };
-            for l in prep.layers.iter().filter(|l| morph::belongs(l.kind, op.shape)) {
+            for l in prep.layers.iter().filter(|l| morph::belongs(l.kind, op.shape, op.part)) {
                 let state = self.layer_state(st, l.kind, l.geom);
                 self.draw_layer(&cv, st.slide, l, &state, &op.map, op.alpha);
             }
@@ -1107,6 +1109,10 @@ impl ShowView {
             self.morph_pending.insert(key);
             let deck = self.deck.clone();
             let (to, tn) = (self.layer_targets(key.0), self.layer_targets(key.1));
+            let by = match deck.slides.get(key.1).map(|s| Transition::of_slide(&s.root).kind) {
+                Some(Kind::Morph(by)) => by,
+                _ => transition::MorphBy::Object,
+            };
             let tx = self.morph_tx.clone();
             let ctx = ctx.clone();
             let (sw, sh) = deck.size_pt();
@@ -1114,9 +1120,7 @@ impl ShowView {
             let height = ((width as f32) * sh / sw.max(1.0)).round().clamp(1.0, 8192.0) as u32;
             let _ = std::thread::Builder::new().name("pptx-morph".into()).stack_size(8 << 20).spawn(move || {
                 let ready = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let a = morph::Side::build(&deck, key.0, &to, width, height);
-                    let b = morph::Side::build(&deck, key.1, &tn, width, height);
-                    (morph::plan(&a, &b), a.layers, b.layers)
+                    morph::build_pair(&deck, (key.0, &to), (key.1, &tn), by, width, height)
                 }))
                 .ok();
                 let _ = tx.send((key, width, height, ready));

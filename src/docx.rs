@@ -17,6 +17,7 @@ use pulldown_cmark::{CowStr, Event as MdEvent, HeadingLevel, Options, Parser, Ta
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
+use crate::docx_runs;
 use crate::docx_tbox;
 use crate::review::{self, CommentRec, RevKind, RevRec};
 use crate::word::sections;
@@ -170,6 +171,8 @@ pub struct Source {
     hf_secs: Vec<crate::hf::SecHf>,
     /// Alla avsnittens `w:sectPr` i ordning (för avsnitt som skrivs om från grunden).
     sect_prs: Vec<String>,
+    /// Bara för en .odt (se `Source::for_odt`): `META-INF/manifest.xml`-posterna för delarna i `parts`.
+    odt_entries: Vec<String>,
 }
 
 // ============================================================== läsning
@@ -1317,7 +1320,7 @@ fn read_package(mut pkg: Package<'_>, take_parts: impl FnOnce() -> Option<Vec<(S
                 e.fn_ids.push(r.id.clone());
             }
         }
-        Some(Source { parts, main: real, head: info.head, tail: info.tail, sect_pr: info.sect_pr, elems, tokens: info.tokens, footnotes, endnotes, page, styles: read_styles, comments, hf_secs: sect_hf.iter().map(|h| h.own.clone()).collect(), sect_prs, tboxes })
+        Some(Source { parts, main: real, head: info.head, tail: info.tail, sect_pr: info.sect_pr, elems, tokens: info.tokens, footnotes, endnotes, page, styles: read_styles, comments, hf_secs: sect_hf.iter().map(|h| h.own.clone()).collect(), sect_prs, tboxes, odt_entries: Vec::new() })
     });
     crate::timing::lap("docx: källa (collect_parts)");
     Ok(Loaded { source, markdown, images, dropped: dropped.list() })
@@ -5190,6 +5193,34 @@ const REL_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/rela
 const WP_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 
 impl Source {
+    /// Originalet av en .odt: delarna Kladd inte skriver själv (`settings.xml`, `manifest.rdf`, miniatyren,
+    /// `Configurations2/`) och deras poster i `META-INF/manifest.xml`, så att de följer med vid sparning.
+    pub(crate) fn for_odt(parts: Vec<(String, Vec<u8>)>, entries: Vec<String>) -> Source {
+        Source {
+            parts,
+            main: String::new(),
+            head: String::new(),
+            tail: String::new(),
+            sect_pr: None,
+            elems: Vec::new(),
+            tokens: Vec::new(),
+            footnotes: None,
+            endnotes: None,
+            page: DocDefaults::default(),
+            styles: style::StyleSet::default(),
+            comments: None,
+            tboxes: HashMap::new(),
+            hf_secs: Vec::new(),
+            sect_prs: Vec::new(),
+            odt_entries: entries,
+        }
+    }
+
+    /// Delarna och manifestposterna om detta är en .odt-källa.
+    pub(crate) fn odt_keep(&self) -> Option<(&[(String, Vec<u8>)], &[String])> {
+        self.main.is_empty().then_some((self.parts.as_slice(), self.odt_entries.as_slice()))
+    }
+
     /// En del i paketet (delnamn jämförs utan hänsyn till skiftläge).
     fn part(&self, name: &str) -> Option<&[u8]> {
         let name = name.trim_start_matches('/');
@@ -5640,9 +5671,12 @@ fn fix_sections(body: &str, secs: &[sections::Section], refs: &str, replace_refs
         // Första avsnittet utan egna referenser (dess `w:sectPr` skrevs om eller byttes) får originalets.
         let no_refs = !one.contains("<w:headerReference") && !one.contains("<w:footerReference");
         let seed_from = orig.get(k).filter(|_| one == GEN_SECT).or_else(|| orig.first().filter(|_| k == 0 && no_refs && !header_refs(&orig[0]).is_empty()));
-        let seeded = match seed_from {
-            Some(o) => seed_hf(&one, o),
-            None => one.clone(),
+        // En avslutande `w:sectPr` som skrevs från grunden (stycket före avsnittsmarkören är nytt) tas från originalet i
+        // sin helhet: typ, spalter, `w:docGrid` m.m. består, och `apply_section_at` rättar det som ändrats i texten.
+        let seeded = match (orig.get(k).filter(|_| one == GEN_SECT), seed_from) {
+            (Some(o), _) => o.clone(),
+            (None, Some(o)) => seed_hf(&one, o),
+            (None, None) => one.clone(),
         };
         let one = seeded.as_str();
         let edited;
@@ -5846,6 +5880,8 @@ pub struct Written {
 /// Med `source` (det som `read` gav) skrivs bara det som ändrats om: alla övriga delar och
 /// alla oförändrade block följer med orörda från originalet.
 pub fn write(markdown: &str, title: &str, resolve: &dyn Fn(&str) -> Option<Image>, source: Option<&Source>) -> Result<Written, String> {
+    // En .odt-källa (utan huvuddokument) hör inte till Word-filen.
+    let source = source.filter(|s| !s.main.is_empty());
     // Första raden kan vara dokumentets grundformat; den är inte text i dokumentet.
     let first = markdown.lines().next().unwrap_or("");
     let (defaults, markdown) = match DocDefaults::from_comment(first) {
@@ -6244,6 +6280,13 @@ fn with_orig_ppr(made: &str, orig: &str) -> Option<String> {
 /// (tagg, titel, platshållare) behålls och det nya stycket läggs i dess `w:sdtContent`. Annars `None` (stycket
 /// skrivs då som ett vanligt stycke som förut).
 fn with_orig_sdt(made: &str, orig: &str) -> Option<String> {
+    let (pre, inner, post) = sdt_parts(orig)?;
+    let made = with_orig_ppr(made, inner.trim()).unwrap_or_else(|| made.to_owned());
+    Some(format!("{pre}{made}{post}"))
+}
+
+/// En innehållskontroll (`w:sdt`) med ett enda stycke delad i (före stycket, stycket, efter stycket).
+fn sdt_parts(orig: &str) -> Option<(&str, &str, &str)> {
     let orig = orig.trim();
     if !orig.starts_with("<w:sdt>") || !orig.ends_with("</w:sdt>") || orig.matches("<w:sdt>").count() != 1 {
         return None;
@@ -6254,8 +6297,7 @@ fn with_orig_sdt(made: &str, orig: &str) -> Option<String> {
     if close < open || count_paras(inner) != 1 || inner.contains("<w:tbl") || inner.contains("<w:sdt") {
         return None;
     }
-    let made = with_orig_ppr(made, inner.trim()).unwrap_or_else(|| made.to_owned());
-    Some(format!("{}{made}{}", &orig[..open], &orig[close..]))
+    Some((&orig[..open], inner, &orig[close..]))
 }
 
 /// Platshållarens index för varje fotnotsreferens i `xml`, i ordning.
@@ -6728,13 +6770,40 @@ fn write_patched(src: &Source, defaults: DocDefaults, markdown: &str, (boxes, ne
             }
         }
     }
+    // Ändrade stycken som bara fått annan text lagas i originalets XML (språk, typsnittsdetaljer, interna länkar och
+    // ritningar består; ny text ärver körningens format). Allt annat skrivs om som förut.
+    let patched: Vec<Option<String>> = (0..w.units.len())
+        .map(|j| {
+            let Slot::Paired(e) = slots[j] else { return None };
+            let (_, old_key) = &src.elems[e].units[0];
+            let new_key = &w.units[j].key;
+            let old_toks = tokens_in(old_key);
+            if old_toks != tokens_in(new_key) || unit_occ[j].len() + src.elems[e].fn_ids.len() > 0 {
+                return None;
+            }
+            let xs: Vec<&str> = old_toks.iter().filter_map(|n| tokens.get(*n).map(|t| t.xml.as_str())).collect();
+            if xs.len() != old_toks.len() {
+                return None;
+            }
+            let made = &w.body[w.units[j].range.clone()];
+            let orig = &src.elems[e].xml;
+            match sdt_parts(orig) {
+                Some((pre, inner, post)) => docx_runs::patch(inner, made, old_key, new_key, &xs).map(|p| format!("{pre}{p}{post}")),
+                None => docx_runs::patch(orig, made, old_key, new_key, &xs),
+            }
+        })
+        .collect();
     // Markörer som redan finns i orörda block får inte skrivas en gång till.
     let mut used: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    for s in &slots {
-        if let Slot::Orig(e) = s {
-            for (_, k) in &src.elems[*e].units {
-                used.extend(tokens_in(k));
+    for (j, s) in slots.iter().enumerate() {
+        match s {
+            Slot::Orig(e) => {
+                for (_, k) in &src.elems[*e].units {
+                    used.extend(tokens_in(k));
+                }
             }
+            Slot::Paired(e) if patched[j].is_some() => used.extend(tokens_in(&src.elems[*e].units[0].1)),
+            _ => {}
         }
     }
 
@@ -6751,6 +6820,7 @@ fn write_patched(src: &Source, defaults: DocDefaults, markdown: &str, (boxes, ne
         match slots[j] {
             Slot::Orig(e) => segs.push((true, src.elems[e].xml.clone())),
             Slot::Skip => {}
+            Slot::Paired(_) if patched[j].is_some() => segs.push((true, patched[j].clone().unwrap_or_default())),
             Slot::Paired(e) => {
                 let made = &w.body[u.range.clone()];
                 let orig = &src.elems[e].xml;

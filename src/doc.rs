@@ -468,7 +468,7 @@ impl Document {
                 }),
                 docx_dropped: loaded.dropped,
                 images: loaded.images,
-                docx_source: None,
+                docx_source: loaded.source.map(std::sync::Arc::new),
                 untitled_index: 0,
                 rev: 0,
             });
@@ -552,7 +552,7 @@ impl Document {
         } else if to_odt {
             let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let images = &self.images;
-            let written = crate::odt::write(&self.text, &title, &|src| resolve_image(src, &base, images))?;
+            let written = crate::odt::write_keep(&self.text, &title, &|src| resolve_image(src, &base, images), self.docx_source.as_deref())?;
             warnings.extend(written.missing_images);
             written.bytes.into()
         } else if to_word {
