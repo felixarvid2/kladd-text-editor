@@ -2502,6 +2502,7 @@ dependencies = [
  "egui_extras",
  "egui_kittest",
  "encoding_rs",
+ "flate2",
  "fontdb 0.24.0",
  "hayro",
  "ignore",

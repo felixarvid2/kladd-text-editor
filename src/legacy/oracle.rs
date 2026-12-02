@@ -19,8 +19,9 @@ pub struct Compared {
 fn words(md: &str) -> Vec<String> {
     // Kladds formatkommentarer (`<!-- kladd: … -->`) och HTML-taggar (`<span style=…>`) beskriver
     // format, inte innehåll: bara texten jämförs.
+    let md = &md.replace("&#8203;", " ");
     let mut text = String::with_capacity(md.len());
-    let mut rest = md;
+    let mut rest: &str = md;
     while let Some(i) = rest.find('<') {
         text.push_str(&rest[..i]);
         let tail = &rest[i..];

@@ -71,9 +71,8 @@ impl<'a> Cfb<'a> {
         let mut difat_next = u32_at(data, 68).ok_or("trasigt huvud")?;
         let n_difat = u32_at(data, 72).ok_or("trasigt huvud")? as usize;
         let total_sectors = data.len().saturating_sub(sector) / sector + 1;
-        if n_fat > total_sectors || n_minifat > total_sectors || n_difat > total_sectors {
-            return Err("orimligt huvud".into());
-        }
+        // Orimliga antal i huvudet (trasiga eller avkortade filer) begränsas till filens storlek.
+        let (n_fat, n_minifat, n_difat) = (n_fat.min(total_sectors), n_minifat.min(total_sectors), n_difat.min(total_sectors));
 
         let mut cfb = Cfb { data, sector, mini_sector: 64, mini_cutoff, fat: Vec::new(), minifat: Vec::new(), entries: Vec::new(), mini_stream: Vec::new() };
 
@@ -82,7 +81,7 @@ impl<'a> Cfb<'a> {
         let per = sector / 4 - 1;
         let mut seen = 0usize;
         while difat_next != ENDOFCHAIN && difat_next != FREESECT && seen <= n_difat {
-            let s = cfb.sector_slice(difat_next).ok_or("trasig DIFAT")?;
+            let Some(s) = cfb.sector_slice(difat_next) else { break };
             for i in 0..per {
                 let v = u32_at(s, i * 4).unwrap_or(FREESECT);
                 if v != FREESECT && v != ENDOFCHAIN {
@@ -94,7 +93,8 @@ impl<'a> Cfb<'a> {
         }
         fat_sectors.truncate(n_fat.max(1).min(fat_sectors.len()));
         for s in fat_sectors {
-            let sl = cfb.sector_slice(s).ok_or("trasig FAT")?;
+            // En FAT-sektor utanför filen (avkortad fil): kedjorna som pekar dit tar slut där.
+            let Some(sl) = cfb.sector_slice(s) else { break };
             cfb.fat.extend(sl.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
         }
 
@@ -126,11 +126,11 @@ impl<'a> Cfb<'a> {
 
         // Mini-FAT och ministrömmen.
         if n_minifat > 0 && minifat_start != ENDOFCHAIN {
-            let mf = cfb.chain(minifat_start, u64::MAX)?;
+            let mf = cfb.chain(minifat_start, u64::MAX).unwrap_or_default();
             cfb.minifat = mf.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
         }
         if root.size > 0 && root.start != ENDOFCHAIN {
-            cfb.mini_stream = cfb.chain(root.start, root.size)?;
+            cfb.mini_stream = cfb.chain(root.start, root.size).unwrap_or_default();
         }
         Ok(cfb)
     }
@@ -145,7 +145,9 @@ impl<'a> Cfb<'a> {
         self.data.get(off..end)
     }
 
-    /// Följer en kedja i FAT och returnerar högst `limit` byte.
+    /// Följer en kedja i FAT och returnerar högst `limit` byte. En kedja som pekar utanför filen
+    /// eller FAT (avkortade filer) eller går i slinga ger det som hann läsas, som i Word och
+    /// LibreOffice; bara en kedja som inte ger något alls är ett fel.
     fn chain(&self, start: u32, limit: u64) -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
         let mut s = start;
@@ -153,15 +155,18 @@ impl<'a> Cfb<'a> {
         let limit = limit.min(MAX_STREAM) as usize;
         while s != ENDOFCHAIN && out.len() < limit {
             if steps > self.fat.len() {
-                return Err("slinga i FAT".into());
-            }
-            steps += 1;
-            let sl = self.sector_slice(s).ok_or("kedjan pekar utanför filen")?;
-            out.extend_from_slice(sl);
-            s = *self.fat.get(s as usize).ok_or("kedjan pekar utanför FAT")?;
-            if s == FREESECT {
                 break;
             }
+            steps += 1;
+            let Some(sl) = self.sector_slice(s) else { break };
+            out.extend_from_slice(sl);
+            match self.fat.get(s as usize) {
+                Some(&next) if next != FREESECT => s = next,
+                _ => break,
+            }
+        }
+        if out.is_empty() && start != ENDOFCHAIN && limit > 0 {
+            return Err("kedjan pekar utanför filen".into());
         }
         out.truncate(limit);
         Ok(out)
@@ -174,16 +179,16 @@ impl<'a> Cfb<'a> {
         let size = size.min(MAX_STREAM) as usize;
         while s != ENDOFCHAIN && out.len() < size {
             if steps > self.minifat.len() {
-                return Err("slinga i mini-FAT".into());
+                break;
             }
             steps += 1;
             let off = (s as usize).checked_mul(self.mini_sector).ok_or("trasig miniström")?;
             let end = (off + self.mini_sector).min(self.mini_stream.len());
-            let sl = self.mini_stream.get(off..end).ok_or("ministrömmen pekar utanför")?;
+            let Some(sl) = self.mini_stream.get(off..end).filter(|sl| !sl.is_empty()) else { break };
             out.extend_from_slice(sl);
-            s = *self.minifat.get(s as usize).ok_or("kedjan pekar utanför mini-FAT")?;
-            if s == FREESECT {
-                break;
+            match self.minifat.get(s as usize) {
+                Some(&next) if next != FREESECT => s = next,
+                _ => break,
             }
         }
         out.truncate(size);
@@ -227,8 +232,14 @@ impl<'a> Cfb<'a> {
     /// Namn jämförs utan hänsyn till skiftläge, som i formatet.
     pub fn find(&self, path: &str) -> Option<usize> {
         let mut cur = 0usize;
-        for part in path.split('/').filter(|p| !p.is_empty()) {
-            cur = self.children(cur).into_iter().find(|&i| self.entries[i].name.eq_ignore_ascii_case(part))?;
+        let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+        for part in &parts {
+            match self.children(cur).into_iter().find(|&i| self.entries[i].name.eq_ignore_ascii_case(part)) {
+                Some(i) => cur = i,
+                // Trasigt katalogträd: en ström i roten letas upp bland alla poster.
+                None if parts.len() == 1 => return self.entries.iter().position(|e| e.kind == 2 && e.name.eq_ignore_ascii_case(part)),
+                None => return None,
+            }
         }
         Some(cur)
     }
@@ -250,7 +261,7 @@ pub(crate) mod tests {
         const S: usize = 512;
         let mut sectors: Vec<Vec<u8>> = Vec::new();
         let mut fat: Vec<u32> = Vec::new();
-        let mut alloc = |data: &[u8], sectors: &mut Vec<Vec<u8>>, fat: &mut Vec<u32>| -> u32 {
+        let alloc = |data: &[u8], sectors: &mut Vec<Vec<u8>>, fat: &mut Vec<u32>| -> u32 {
             if data.is_empty() {
                 return ENDOFCHAIN;
             }
