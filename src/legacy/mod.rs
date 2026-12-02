@@ -4,8 +4,15 @@
 //! .rtf läses då med en enkel inbyggd läsare (text, fet, kursiv, stycken).
 
 pub mod cfb;
+pub mod doc;
 pub mod model;
+pub mod native;
+#[cfg(test)]
+pub mod oracle;
 pub mod ooxml;
+pub mod rtf;
+pub mod works;
+pub mod wpd;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
