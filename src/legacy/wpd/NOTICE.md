@@ -16,3 +16,9 @@ form (teckensträngar), bara de uppsättningar som behövs för vanlig text är 
 Unicode-motsvarighet är utelämnade. Corels egen dokumentation har inte använts.
 
 Teckentabell 437 i `works.rs` är IBM:s välkända kodsida.
+
+**Licens för `chars.rs`:** libwpd ger ut `libwpd_internal.cpp` under MPL-2.0 eller LGPL-2.1+ (filhuvudet, "Version:
+MPL 2.0 / LGPLv2.1+"). Kladd tar tabellerna under MPL-2.0. Därför omfattas `chars.rs`, och bara den filen, av MPL-2.0
+(`SPDX-License-Identifier: MPL-2.0` i filen). Resten av Kladd är fortfarande MIT. MPL-2.0 är en fil-för-fil-licens
+som går att kombinera med MIT-kod, på samma sätt som beroendet `symphonia`. Ändringar i `chars.rs` ska alltså också
+ges ut under MPL-2.0.

@@ -1,8 +1,12 @@
+// SPDX-License-Identifier: MPL-2.0
+// Tabellerna bygger på libwpd:s `libwpd_internal.cpp`, som libwpd ger ut under MPL-2.0 (eller LGPL-2.1+);
+// Kladd använder dem under MPL-2.0, så den här filen (men inte resten av Kladd) omfattas av MPL-2.0.
+// Källkoden finns i Kladds arkiv. Se `NOTICE.md` i samma katalog.
 //! WordPerfects teckenuppsättningar → Unicode (bara de som behövs för vanlig text).
 //!
 //! WordPerfect lagrar tecken utanför ASCII som (teckenuppsättning, nummer). Tabellerna här är
 //! skrivna för Kladd som teckensträngar; vilken plats som är vilket tecken följer WordPerfects
-//! uppsättningar så som libwpd tolkar dem (se `src/legacy/NOTICE.md`). Uppsättningar och platser
+//! uppsättningar så som libwpd tolkar dem (se `src/legacy/wpd/NOTICE.md`). Uppsättningar och platser
 //! som saknas här ger inget tecken (hellre tomt än fel tecken).
 
 /// Uppsättning 1 (Multinational 1), plats 0–241. `\0` = ingen enkel motsvarighet.

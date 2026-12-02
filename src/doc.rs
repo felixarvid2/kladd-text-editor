@@ -469,7 +469,7 @@ impl Document {
             });
         }
         // Äldre dokument som når hit utan bakgrundstråden (återställning, versioner) läses direkt.
-        if matches!(ext.as_str(), "doc" | "rtf" | "wpd" | "wps") && crate::legacy::native::sniff(&bytes).is_some() {
+        if ext != "ppt" && crate::legacy::EXTENSIONS.contains(&ext.as_str()) && crate::legacy::native::sniff(&bytes).is_some() {
             return match crate::legacy::native_docx(&bytes) {
                 Ok(docx) => Self::from_native(id, path, docx),
                 Err(e) if e.starts_with(crate::legacy::PASSWORD_PREFIX) => Err(crate::legacy::password_message(path)),

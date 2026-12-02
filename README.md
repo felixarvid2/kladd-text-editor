@@ -88,3 +88,5 @@ står i [handboken](docs/handbok.md#kortkommandon).
 Kladd är licensierat under MIT, se [LICENSE](LICENSE). Typsnitten IBM Plex Sans och IBM Plex Mono används under SIL Open Font License.
 
 Typsnitten Carlito (metriskt lika Calibri) och Caladea (metriskt lika Cambria) används för dokumentläget och PDF-exporten under SIL Open Font License; licenserna ligger i `assets/fonts`.
+
+WordPerfects teckentabeller i `src/legacy/wpd/chars.rs` bygger på libwpd och den filen är licensierad under MPL-2.0 (se `src/legacy/wpd/NOTICE.md`).
