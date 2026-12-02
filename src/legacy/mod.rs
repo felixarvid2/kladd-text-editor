@@ -179,7 +179,11 @@ pub fn convert(soffice: &Path, input: &Path, timeout: Duration) -> Result<Vec<u8
         }
     }
     let stem = input.file_stem().unwrap_or_default();
-    let result = out.join(Path::new(stem).with_extension(target_ext(input)));
+    let mut name = stem.to_os_string();
+    name.push(".");
+    name.push(target_ext(input));
+    // Inte `with_extension`: "Rapport v1.2" skulle bli "Rapport v1.docx".
+    let result = out.join(name);
     std::fs::read(&result).map_err(|_| t("LibreOffice kunde inte konvertera filen.").to_owned())
 }
 
