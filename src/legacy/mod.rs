@@ -1,7 +1,8 @@
-//! Gamla dokumentformat (.doc, .rtf, .wpd, .wps): konverteras till .docx med LibreOffice i en
-//! bakgrundstråd och öppnas sedan i dokumentläget. Gamla PowerPoint-filer (.ppt) konverteras på
-//! samma sätt till .pptx och öppnas i presentationsvyn. Utan LibreOffice ger Kladd ett tydligt fel;
-//! .rtf läses då med en enkel inbyggd läsare (text, fet, kursiv, stycken).
+//! Gamla dokumentformat (.doc, .rtf, .wpd, .wps): läses av Kladds egna läsare (`native`) till en
+//! dokumentmodell som skrivs som .docx i minnet och öppnas i dokumentläget. Allt sker i en
+//! bakgrundstråd. Kan Kladd inte läsa filen (okänt format, trasig fil) och LibreOffice finns,
+//! konverterar LibreOffice den i stället. Gamla PowerPoint-filer (.ppt) konverteras alltid med
+//! LibreOffice till .pptx och öppnas i presentationsvyn.
 
 pub mod cfb;
 pub mod doc;
@@ -9,6 +10,7 @@ pub mod model;
 pub mod native;
 #[cfg(test)]
 pub mod oracle;
+pub mod pict;
 pub mod ooxml;
 pub mod rtf;
 pub mod works;
@@ -17,16 +19,17 @@ pub mod wpd;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use egui::{Align2, Color32, Context, FontFamily, FontId, Rect, Stroke, pos2, vec2};
 
-use crate::docx::{escape_inline, escape_line_start, wrap};
 use crate::theme::Palette;
 use crate::{i18n::t, tf};
 
-/// Filändelser som konverteras med LibreOffice.
+/// Filändelser för äldre dokument (läses av Kladd; .ppt konverteras med LibreOffice).
 pub const EXTENSIONS: &[&str] = &["doc", "rtf", "wpd", "wps", "ppt"];
 
 /// Så länge får en konvertering ta innan den avbryts.
@@ -35,8 +38,9 @@ pub const TIMEOUT: Duration = Duration::from_secs(120);
 /// Gammal Word-fil (OLE2-behållare).
 const OLE_MAGIC: [u8; 4] = [0xD0, 0xCF, 0x11, 0xE0];
 
-/// Ska filen konverteras? Avgörs på filändelse och de första byten: en .doc som egentligen är
-/// en zip (docx) eller vanlig text går den vanliga vägen.
+/// Ska filen läsas som äldre dokument? Avgörs på filändelse och de första byten: en .doc som
+/// egentligen är en zip (docx) eller vanlig text går den vanliga vägen, medan en .doc som egentligen
+/// är RTF läses som RTF. Vilket format det är avgörs sedan på innehållet (`native::sniff`).
 pub fn needs_conversion(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !EXTENSIONS.contains(&ext.as_str()) {
@@ -49,8 +53,8 @@ pub fn needs_conversion(path: &Path) -> bool {
 
 fn classify(ext: &str, head: &[u8]) -> bool {
     match ext {
-        "doc" | "ppt" => head.starts_with(&OLE_MAGIC),
-        "rtf" => head.starts_with(b"{\\rtf"),
+        "ppt" => head.starts_with(&OLE_MAGIC),
+        "doc" | "rtf" => head.starts_with(&OLE_MAGIC) || head.starts_with(b"{\\rtf") || head.starts_with(b"\xFFWPC"),
         "wpd" | "wps" => true,
         _ => false,
     }
@@ -73,8 +77,17 @@ fn fixed_locations() -> Vec<PathBuf> {
 }
 
 /// LibreOffice på den här datorn (`soffice`/`libreoffice` i `PATH`, annars de fasta platserna).
+/// Med `KLADD_NO_SOFFICE=1` låtsas Kladd att LibreOffice saknas (för prov och kontroller).
 pub fn find_soffice() -> Option<PathBuf> {
+    if soffice_disabled(std::env::var_os("KLADD_NO_SOFFICE").as_deref()) {
+        return None;
+    }
     find_in(std::env::var_os("PATH").as_deref(), &fixed_locations())
+}
+
+/// Är LibreOffice avstängt med miljövariabeln (`1`, `true`, `ja` …; inte `0` eller tom)?
+fn soffice_disabled(v: Option<&OsStr>) -> bool {
+    v.is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"))
 }
 
 /// Letar efter `soffice` eller `libreoffice` i katalogerna i `path` och sedan i `extras`.
@@ -170,35 +183,118 @@ pub fn convert(soffice: &Path, input: &Path, timeout: Duration) -> Result<Vec<u8
     std::fs::read(&result).map_err(|_| t("LibreOffice kunde inte konvertera filen.").to_owned())
 }
 
-/// Felet när LibreOffice saknas.
+fn file_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Felet när en .ppt ska öppnas och LibreOffice saknas.
 pub fn missing_message(path: &Path) -> String {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = file_name(path);
     if target_ext(path) == "pptx" {
         return tf!("{name} kan bara öppnas med LibreOffice, som inte hittades. Installera det från libreoffice.org eller öppna filen i PowerPoint och spara som .pptx.", name = name);
     }
-    tf!("{name} kan bara öppnas med LibreOffice, som inte hittades. Installera det från libreoffice.org eller öppna filen i Word och spara som .docx.", name = name)
+    unreadable_message(path)
 }
 
-/// Notisen när en konverterad fil har öppnats.
+/// Felet när Kladd inte kunde läsa ett äldre dokument och LibreOffice inte finns att ta till.
+pub fn unreadable_message(path: &Path) -> String {
+    tf!("Kladd kunde inte läsa {name}: formatet stöds inte eller filen är skadad. Med LibreOffice installerat (libreoffice.org) öppnar Kladd fler äldre format; annars kan du öppna filen i Word och spara som .docx.", name = file_name(path))
+}
+
+/// Felet när filen är lösenordsskyddad.
+pub fn password_message(path: &Path) -> String {
+    tf!("{name} är lösenordsskyddad. Kladd kan inte öppna krypterade dokument: ta bort lösenordet i Word och öppna filen igen.", name = file_name(path))
+}
+
+/// Notisen när LibreOffice har konverterat filen.
 pub fn converted_note(path: &Path) -> String {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = file_name(path);
     if target_ext(path) == "pptx" {
         return tf!("{name} konverterades med LibreOffice. Originalet ändras inte.", name = name);
     }
     tf!("{name} konverterades med LibreOffice. Originalet ändras inte: Spara som skapar en .docx.", name = name)
 }
 
+/// Notisen när Kladd själv har läst filen.
+pub fn native_note(path: &Path) -> String {
+    tf!("{name} lästes av Kladd. Originalet ändras inte: Spara som skapar en .docx.", name = file_name(path))
+}
+
+/// Prefix för läsarnas fel när filen är lösenordsskyddad (`Err("lösenord: …")`).
+pub const PASSWORD_PREFIX: &str = "lösenord:";
+
+/// Vem som läste filen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    Kladd,
+    LibreOffice,
+}
+
+/// Nästa steg efter Kladds egen läsning.
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    /// Kladd läste filen (docx-byte).
+    Done(Vec<u8>),
+    /// Låt LibreOffice försöka.
+    LibreOffice(PathBuf),
+    /// Ge upp med det här felet.
+    Fail(String),
+}
+
+/// Väljer nästa steg utifrån den inbyggda läsningen och om LibreOffice finns. Ett lösenordsskyddat
+/// dokument går inte till LibreOffice (det kan inte heller öppna det utan lösenord).
+pub fn after_native(path: &Path, native: Result<Vec<u8>, String>, soffice: Option<PathBuf>) -> Next {
+    match native {
+        Ok(docx) => Next::Done(docx),
+        Err(e) if e.starts_with(PASSWORD_PREFIX) => Next::Fail(password_message(path)),
+        Err(_) => match soffice {
+            Some(s) => Next::LibreOffice(s),
+            None => Next::Fail(unreadable_message(path)),
+        },
+    }
+}
+
+/// Kladds egen läsning av byten till docx. En panik i en läsare blir ett fel (då får LibreOffice försöka).
+pub fn native_docx(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    std::panic::catch_unwind(|| native::convert(bytes)).unwrap_or_else(|_| Err("läsaren avbröts".into()))
+}
+
+/// Steget i en pågående öppning (för förloppsrutan).
+const STAGE_NATIVE: u8 = 0;
+const STAGE_SOFFICE: u8 = 1;
+
+/// Öppnar filen: först Kladds egen läsare, sedan LibreOffice om den inte räckte. `.ppt` går direkt
+/// till LibreOffice. Körs i bakgrundstråden.
+pub fn open_file(path: &Path, soffice: Option<PathBuf>, stage: &AtomicU8) -> Outcome {
+    if target_ext(path) == "pptx" {
+        let Some(s) = soffice else { return Err(missing_message(path)) };
+        stage.store(STAGE_SOFFICE, Ordering::Relaxed);
+        return convert(&s, path, TIMEOUT).map(|b| (b, Reader::LibreOffice));
+    }
+    let bytes = std::fs::read(path).map_err(|e| tf!("Kunde inte läsa {name}: {e}", name = file_name(path), e = e))?;
+    match after_native(path, native_docx(&bytes), soffice) {
+        Next::Done(docx) => Ok((docx, Reader::Kladd)),
+        Next::Fail(e) => Err(e),
+        Next::LibreOffice(s) => {
+            stage.store(STAGE_SOFFICE, Ordering::Relaxed);
+            convert(&s, path, TIMEOUT).map(|b| (b, Reader::LibreOffice))
+        }
+    }
+}
+
 // ------------------------------------------------------------------ bakgrundstråd
 
-type Outcome = Result<Vec<u8>, String>;
+/// Resultatet av en öppning: .docx- (eller .pptx-) byte och vem som läste filen.
+pub type Outcome = Result<(Vec<u8>, Reader), String>;
 
 struct Job {
     path: PathBuf,
     started: Instant,
+    stage: Arc<AtomicU8>,
     rx: Receiver<Outcome>,
 }
 
-/// Konverteringar som pågår.
+/// Öppningar av äldre dokument som pågår.
 #[derive(Default)]
 pub struct State {
     jobs: Vec<Job>,
@@ -209,14 +305,17 @@ impl State {
         self.jobs.iter().any(|j| j.path == path)
     }
 
-    pub fn spawn(&mut self, ctx: &Context, soffice: PathBuf, path: &Path) {
+    /// Öppnar filen i en bakgrundstråd (`open_file`); `soffice` är reserven.
+    pub fn spawn(&mut self, ctx: &Context, soffice: Option<PathBuf>, path: &Path) {
         let (tx, rx) = channel();
         let (p, ctx2) = (path.to_path_buf(), ctx.clone());
+        let stage = Arc::new(AtomicU8::new(STAGE_NATIVE));
+        let stage2 = stage.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(convert(&soffice, &p, TIMEOUT));
+            let _ = tx.send(open_file(&p, soffice, &stage2));
             ctx2.request_repaint();
         });
-        self.jobs.push(Job { path: path.to_path_buf(), started: Instant::now(), rx });
+        self.jobs.push(Job { path: path.to_path_buf(), started: Instant::now(), stage, rx });
         ctx.request_repaint_after(Duration::from_millis(200));
     }
 
@@ -239,7 +338,7 @@ impl State {
         done
     }
 
-    /// Ruta nere till vänster ("Konverterar …") med en löpande stapel och tidsgränsen.
+    /// Ruta nere till vänster ("Läser …" / "Konverterar …") med en löpande stapel och tidsgränsen.
     pub fn show_progress(&self, ctx: &Context, p: &Palette) {
         let Some(j) = self.jobs.first() else { return };
         let name = j.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -249,7 +348,11 @@ impl State {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 let font = FontId::new(13.0, FontFamily::Proportional);
-                let msg = tf!("Konverterar {name} med LibreOffice … {s} s", name = name, s = secs);
+                let msg = if j.stage.load(Ordering::Relaxed) == STAGE_SOFFICE {
+                    tf!("Konverterar {name} med LibreOffice … {s} s", name = name, s = secs)
+                } else {
+                    tf!("Läser {name} … {s} s", name = name, s = secs)
+                };
                 let galley = ui.painter().layout_no_wrap(msg, font, p.text);
                 let size = vec2(galley.size().x.max(220.0) + 24.0, galley.size().y + 30.0);
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -263,190 +366,6 @@ impl State {
                 ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, 4.0)), 2.0, p.accent);
             });
     }
-}
-
-// ------------------------------------------------------------------ enkel RTF-läsare
-
-/// Enkel läsning av RTF: text, fet, kursiv och stycken. Ger Markdown.
-pub fn rtf_to_markdown(bytes: &[u8]) -> Option<String> {
-    if !bytes.starts_with(b"{\\rtf") {
-        return None;
-    }
-    #[derive(Clone, Default)]
-    struct Group {
-        bold: bool,
-        italic: bool,
-        skip: bool,
-        /// Antal tecken efter `\uN` som är reservtext och hoppas över.
-        uc: usize,
-    }
-    /// (text, fet, kursiv) i det stycke som byggs.
-    type Span = (String, bool, bool);
-    fn flush(spans: &mut Vec<Span>, out: &mut Vec<String>) {
-        let mut line = String::new();
-        let mut i = 0;
-        while i < spans.len() {
-            let (b, it) = (spans[i].1, spans[i].2);
-            let mut text = String::new();
-            while i < spans.len() && spans[i].1 == b && spans[i].2 == it {
-                text.push_str(&escape_inline(&spans[i].0));
-                i += 1;
-            }
-            if b {
-                text = wrap(&text, "**");
-            }
-            if it {
-                text = wrap(&text, "*");
-            }
-            line.push_str(&text);
-        }
-        spans.clear();
-        let line = line.trim().to_owned();
-        if !line.is_empty() {
-            out.push(escape_line_start(&line));
-        }
-    }
-
-    let mut stack: Vec<Group> = Vec::new();
-    let mut cur = Group { uc: 1, ..Default::default() };
-    let mut spans: Vec<Span> = Vec::new();
-    let mut paras: Vec<String> = Vec::new();
-    let push = |cur: &Group, spans: &mut Vec<Span>, s: &str| {
-        if !cur.skip && !s.is_empty() {
-            spans.push((s.to_owned(), cur.bold, cur.italic));
-        }
-    };
-    let mut skip_chars = 0usize;
-    let mut i = 0;
-    let mut first_word = false;
-    let n = bytes.len();
-    while i < n {
-        let c = bytes[i];
-        match c {
-            b'{' => {
-                stack.push(cur.clone());
-                first_word = true;
-                i += 1;
-            }
-            b'}' => {
-                cur = stack.pop().unwrap_or_default();
-                first_word = false;
-                i += 1;
-            }
-            b'\r' | b'\n' => i += 1,
-            b'\\' => {
-                i += 1;
-                let Some(&d) = bytes.get(i) else { break };
-                if !d.is_ascii_alphabetic() {
-                    i += 1;
-                    match d {
-                        b'\'' => {
-                            let hex = bytes.get(i..i + 2).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
-                            i += 2;
-                            if skip_chars > 0 {
-                                skip_chars -= 1;
-                            } else if let Some(b) = hex {
-                                let one = [b];
-                                let (s, _, _) = encoding_rs::WINDOWS_1252.decode(&one);
-                                push(&cur, &mut spans, &s);
-                            }
-                        }
-                        b'*' => cur.skip = true,
-                        b'\\' | b'{' | b'}' => {
-                            if skip_chars > 0 {
-                                skip_chars -= 1;
-                            } else {
-                                push(&cur, &mut spans, &(d as char).to_string());
-                            }
-                        }
-                        b'~' => push(&cur, &mut spans, "\u{a0}"),
-                        b'_' => push(&cur, &mut spans, "-"),
-                        _ => {}
-                    }
-                    first_word = false;
-                    continue;
-                }
-                let start = i;
-                while i < n && bytes[i].is_ascii_alphabetic() {
-                    i += 1;
-                }
-                let word = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
-                let num_start = i;
-                if i < n && bytes[i] == b'-' {
-                    i += 1;
-                }
-                while i < n && bytes[i].is_ascii_digit() {
-                    i += 1;
-                }
-                let param: Option<i32> = std::str::from_utf8(&bytes[num_start..i]).ok().and_then(|s| s.parse().ok());
-                if i < n && bytes[i] == b' ' {
-                    i += 1;
-                }
-                if first_word {
-                    first_word = false;
-                    if matches!(word, "fonttbl" | "colortbl" | "stylesheet" | "info" | "pict" | "header" | "footer" | "footnote" | "object" | "fldinst" | "listtable" | "listoverridetable" | "generator" | "themedata" | "datastore") {
-                        cur.skip = true;
-                    }
-                }
-                match word {
-                    "par" | "sect" | "page" => flush(&mut spans, &mut paras),
-                    "line" => push(&cur, &mut spans, " "),
-                    "tab" => push(&cur, &mut spans, " "),
-                    "b" => cur.bold = param != Some(0),
-                    "i" => cur.italic = param != Some(0),
-                    "plain" => {
-                        cur.bold = false;
-                        cur.italic = false;
-                    }
-                    "uc" => cur.uc = param.unwrap_or(1).max(0) as usize,
-                    "u" => {
-                        let v = param.unwrap_or(0);
-                        let v = if v < 0 { v + 65536 } else { v } as u32;
-                        if let Some(ch) = char::from_u32(v) {
-                            push(&cur, &mut spans, &ch.to_string());
-                        }
-                        skip_chars = cur.uc;
-                    }
-                    "emdash" => push(&cur, &mut spans, "\u{2014}"),
-                    "endash" => push(&cur, &mut spans, "\u{2013}"),
-                    "lquote" => push(&cur, &mut spans, "\u{2018}"),
-                    "rquote" => push(&cur, &mut spans, "\u{2019}"),
-                    "ldblquote" => push(&cur, &mut spans, "\u{201c}"),
-                    "rdblquote" => push(&cur, &mut spans, "\u{201d}"),
-                    "bullet" => push(&cur, &mut spans, "\u{2022}"),
-                    _ => {}
-                }
-            }
-            _ => {
-                first_word = false;
-                if skip_chars > 0 {
-                    skip_chars -= 1;
-                    i += 1;
-                    continue;
-                }
-                // Ett helt tecken (UTF-8 förekommer i moderna filer; annars ISO-8859-1).
-                let len = match c {
-                    0xC0..=0xDF => 2,
-                    0xE0..=0xEF => 3,
-                    0xF0..=0xF7 => 4,
-                    _ => 1,
-                };
-                let end = (i + len).min(n);
-                match std::str::from_utf8(&bytes[i..end]) {
-                    Ok(s) => push(&cur, &mut spans, s),
-                    Err(_) => {
-                        let (s, _, _) = encoding_rs::WINDOWS_1252.decode(&bytes[i..i + 1]);
-                        push(&cur, &mut spans, &s);
-                        i += 1;
-                        continue;
-                    }
-                }
-                i = end;
-            }
-        }
-    }
-    flush(&mut spans, &mut paras);
-    Some(paras.join("\n\n"))
 }
 
 #[cfg(test)]
@@ -463,6 +382,54 @@ mod tests {
         assert!(!classify("rtf", b"just text"));
         assert!(classify("wpd", b"\xFFWPC"));
         assert!(!classify("txt", &OLE_MAGIC));
+        // En .doc som egentligen är RTF (vanligt från äldre program) läses som RTF.
+        assert!(classify("doc", b"{\\rtf1"));
+        assert!(!classify("ppt", b"{\\rtf1"));
+    }
+
+    #[test]
+    fn libreoffice_can_be_disabled_with_an_env_value() {
+        assert!(!soffice_disabled(None));
+        assert!(!soffice_disabled(Some(OsStr::new(""))));
+        assert!(!soffice_disabled(Some(OsStr::new("0"))));
+        assert!(!soffice_disabled(Some(OsStr::new("false"))));
+        assert!(soffice_disabled(Some(OsStr::new("1"))));
+        assert!(soffice_disabled(Some(OsStr::new("ja"))));
+    }
+
+    #[test]
+    fn native_first_then_libreoffice_then_a_clear_error() {
+        let p = Path::new("/h/brev.doc");
+        let so = Some(PathBuf::from("/usr/bin/soffice"));
+        assert_eq!(after_native(p, Ok(b"DOCX".to_vec()), so.clone()), Next::Done(b"DOCX".to_vec()));
+        assert_eq!(after_native(p, Err("okänt format".into()), so.clone()), Next::LibreOffice(PathBuf::from("/usr/bin/soffice")));
+        let Next::Fail(e) = after_native(p, Err("okänt format".into()), None) else { panic!() };
+        assert!(e.contains("brev.doc") && e.contains("libreoffice.org") && !e.contains("kan bara öppnas"), "{e}");
+        // Lösenordsskyddat: ingen LibreOffice-reserv, och felet säger varför.
+        let Next::Fail(e) = after_native(p, Err("lösenord: RC4".into()), so) else { panic!() };
+        assert!(e.contains("lösenordsskyddad"), "{e}");
+    }
+
+    #[test]
+    fn open_file_reads_rtf_itself_and_gives_up_cleanly_on_garbage() {
+        let stage = AtomicU8::new(STAGE_NATIVE);
+        let (docx, who) = open_file(&data("aldre-brev.rtf"), None, &stage).unwrap();
+        assert_eq!(who, Reader::Kladd);
+        assert_eq!(stage.load(Ordering::Relaxed), STAGE_NATIVE);
+        let doc = Document::from_native(1, &data("aldre-brev.rtf"), docx).unwrap();
+        assert!(doc.text.contains("**skörden**") && doc.text.contains("*någonsin*") && doc.text.contains("Åsa och Örjan från Västerås"), "{}", doc.text);
+        assert!(doc.docx && doc.word_view && doc.needs_save_as() && !doc.dirty);
+        assert!(doc.open_note.as_deref().is_some_and(|n| n.contains("lästes av Kladd")), "{:?}", doc.open_note);
+        // En trasig OLE-fil som ingen läsare känner igen, utan LibreOffice: tydligt fel.
+        let dir = TempDir::new().unwrap();
+        let bad = dir.0.join("trasig.doc");
+        std::fs::write(&bad, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 1, 2, 3]).unwrap();
+        let e = open_file(&bad, None, &stage).unwrap_err();
+        assert!(e.contains("trasig.doc") && e.contains("libreoffice.org"), "{e}");
+        // .ppt utan LibreOffice: samma fel som förut.
+        let ppt = dir.0.join("bilder.ppt");
+        std::fs::write(&ppt, OLE_MAGIC).unwrap();
+        assert!(open_file(&ppt, None, &stage).unwrap_err().contains("PowerPoint"));
     }
 
     #[test]
@@ -544,37 +511,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rtf_reader_gets_text_styles_and_paragraphs() {
-        let rtf = br"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}{\colortbl;\red0\green0\blue0;}{\*\generator Hej;}\pard Hej \b v\'e4rlden\b0  och \i kursivt\i0 .\par Andra stycket med \u246?l.\par}";
-        let md = rtf_to_markdown(rtf).unwrap();
-        assert_eq!(md, "Hej **världen** och *kursivt*.\n\nAndra stycket med \u{f6}l.");
-        assert!(rtf_to_markdown(b"inte rtf").is_none());
-    }
-
-    #[test]
-    fn rtf_reader_escapes_markdown_and_skips_groups() {
-        let md = rtf_to_markdown(br"{\rtf1{\info{\title Dold}}1. * punkt\par # rubrik}").unwrap();
-        assert!(!md.contains("Dold"));
-        assert_eq!(md, "1\\. \\* punkt\n\n\\# rubrik");
-    }
-
     fn data(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)
     }
 
     #[test]
-    fn builtin_rtf_reads_the_fixture() {
-        let md = rtf_to_markdown(&std::fs::read(data("aldre-brev.rtf")).unwrap()).unwrap();
-        assert!(md.contains("**skörden**") && md.contains("*någonsin*") && md.contains("Åsa och Örjan från Västerås"), "{md}");
-        let doc = Document::from_rtf_text(1, &data("aldre-brev.rtf"), &std::fs::read(data("aldre-brev.rtf")).unwrap()).unwrap();
-        assert!(doc.docx && doc.needs_save_as() && !doc.dirty);
-    }
-
-    #[test]
-    fn plain_loader_gives_a_clear_error_for_doc() {
-        let e = Document::load(1, &data("aldre-brev.doc")).err().unwrap();
-        assert!(e.contains("LibreOffice"), "{e}");
+    fn plain_loader_reads_rtf_natively_and_gives_a_clear_error_for_unreadable_doc() {
+        // Även vägar som inte går via bakgrundstråden (återställning, versioner) läser själva.
+        let doc = Document::load(1, &data("aldre-brev.rtf")).unwrap();
+        assert!(doc.text.contains("Västerås") && doc.needs_save_as(), "{}", doc.text);
+        let dir = TempDir::new().unwrap();
+        let bad = dir.0.join("trasig.doc");
+        std::fs::write(&bad, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 9, 9, 9]).unwrap();
+        let e = Document::load(1, &bad).err().unwrap();
+        assert!(e.contains("trasig.doc") && e.contains("LibreOffice"), "{e}");
     }
 
     /// Konverterar de riktiga filerna med LibreOffice (kör med `cargo test -- --ignored`).

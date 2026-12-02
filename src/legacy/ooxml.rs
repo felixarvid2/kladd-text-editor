@@ -218,13 +218,16 @@ fn numbering(lists: &[ListDef]) -> String {
 }
 
 fn blocks(bs: &[Block], doc: &Doc, pkg: &mut Pkg, out: &mut String, in_body: bool) {
-    for b in bs {
+    for (i, b) in bs.iter().enumerate() {
         match b {
             Block::Para(p) => para_with_prefix(p, doc, pkg, out, ""),
             Block::Table(t) => {
                 table(t, doc, pkg, out);
-                // Två tabeller i rad blir annars en enda i Word.
-                out.push_str("<w:p/>");
+                // Två tabeller i rad blir annars en enda i Word, och sidhuvuden, noter och celler ska
+                // sluta med ett stycke. Annars behövs inget tomt stycke efter tabellen.
+                if matches!(bs.get(i + 1), None | Some(Block::Table(_))) {
+                    out.push_str("<w:p/>");
+                }
             }
             Block::Section(s) => {
                 if in_body {

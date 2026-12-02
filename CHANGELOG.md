@@ -4,6 +4,10 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+### Nytt
+
+- **RTF läses av Kladd själv, utan LibreOffice.** Den nya RTF-läsaren tar med format, rubriker, listor (även WordPads), tabeller med sammanslagna och nästlade celler, bilder (PNG, JPEG, GIF, och WMF/EMF/DIB omritade till PNG), länkar, fält, fotnoter och slutnoter, sidhuvud och sidfot, avsnitt och alla vanliga teckentabeller; den gamla enkla läsaren (text, fet, kursiv) är borta. Äldre dokument (`.doc`, `.rtf`, `.wpd`, `.wps`) går nu först genom Kladds egna läsare i bakgrunden (*Läser …*), och LibreOffice används bara som reserv när Kladd inte kan läsa filen; `.ppt` konverteras som förut. Formatet känns igen på innehållet, så en `.doc` som är RTF öppnas rätt. Filtret i Öppna-dialogen heter *Äldre dokument*. Mätt mot LibreOffice på 541 RTF-filer ur LibreOffices provsamling: 96 % av orden återfinns (98 % för filer från Word), och på 206 RTF-filer som LibreOffice skrivit av docx-korpusen 98 %.
+
 ## [2.20.0] – 2026-11-29
 
 ### Rättat

@@ -17,7 +17,30 @@ pub struct Compared {
 }
 
 fn words(md: &str) -> Vec<String> {
-    md.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+    // Kladds formatkommentarer (`<!-- kladd: … -->`) och HTML-taggar (`<span style=…>`) beskriver
+    // format, inte innehåll: bara texten jämförs.
+    let mut text = String::with_capacity(md.len());
+    let mut rest = md;
+    while let Some(i) = rest.find('<') {
+        text.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let end = if tail.starts_with("<!--") {
+            tail.find("-->").map(|j| j + 3)
+        } else if tail[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/') {
+            // Radbrytningar och block skiljer ord åt; inline-taggar (`<span>`, `<u>`) gör det inte.
+            let name: String = tail[1..].trim_start_matches('/').chars().take_while(char::is_ascii_alphanumeric).collect();
+            if matches!(name.as_str(), "br" | "div" | "p" | "img" | "table" | "tr" | "td" | "th" | "li") {
+                text.push(' ');
+            }
+            tail.find('>').map(|j| j + 1)
+        } else {
+            text.push('<');
+            Some(1)
+        };
+        rest = end.map_or("", |j| &tail[j..]);
+    }
+    text.push_str(rest);
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }
 
 /// Längsta gemensamma delföljd (ord), begränsad för stora filer.
