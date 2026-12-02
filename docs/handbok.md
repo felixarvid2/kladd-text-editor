@@ -116,9 +116,31 @@ Formateringsfältet ovanför texten har stilval (Brödtext, Titel, Underrubrik, 
 
 ### Äldre format: .doc, .rtf, .wpd och .wps
 
-Kladd öppnar de här filerna genom att låta LibreOffice konvertera dem till `.docx` i bakgrunden (`soffice --headless --convert-to docx`, med en egen tillfällig profil så att det inte krockar med en LibreOffice som redan är öppen). I nedre vänstra hörnet står *Konverterar …* medan det pågår, och efter två minuter avbryts konverteringen. Resultatet öppnas i dokumentläget med en notis.
+Kladd läser de här filerna själv, i en bakgrundstråd så att stora filer inte låser fönstret (i nedre vänstra hörnet står *Läser …* medan det pågår). Formatet känns igen på innehållet och inte på filändelsen, så en `.doc` som egentligen är RTF eller ett Word-dokument (`.docx`) öppnas ändå rätt. Resultatet öppnas i dokumentläget med notisen *… lästes av Kladd*.
 
-Fliken har originalets namn men skriver aldrig över originalet: *Spara* öppnar *Spara som* med `.docx` bredvid originalet som förslag, och automatisk sparning är avstängd för fliken. Kladd letar efter `soffice` eller `libreoffice` i `PATH`, och på Windows och macOS på LibreOffices vanliga installationsplats. Hittas inte LibreOffice visas ett fel som säger att det behövs (libreoffice.org). `.rtf`-filer öppnas då ändå med en enkel inbyggd läsare som tar med text, fet, kursiv och stycken.
+**RTF** (`.rtf`, från Word, WordPad, LibreOffice, TextEdit med flera) visas med:
+
+- text i alla vanliga teckentabeller (västeuropeisk, central- och östeuropeisk, kyrillisk, grekisk, turkisk, baltisk, hebreisk, arabisk, thailändsk, japansk, kinesisk och koreansk, Mac Roman) och Unicode, samt typsnitten Symbol och Wingdings för punkter och grekiska bokstäver;
+- teckenformat: fet, kursiv, understruken, genomstruken, typsnitt, storlek, färg och markeringsfärg (dold text visas inte, som i Word);
+- styckeformat: justering, indrag, avstånd före och efter, radavstånd, håll ihop, sidbrytning före, tabbstopp med utfyllnad, ram och skuggning (en ram runt hela stycket);
+- rubriker ur formatmallarna (namnen *heading 1*, *Rubrik 1* … eller dispositionsnivån), punkt- och numrerade listor i flera nivåer (även WordPads äldre listor);
+- tabeller med kolumnbredder, vågrätt och lodrätt sammanslagna celler, nästlade tabeller, cellskuggning, ramar och rubrikrader;
+- bilder i PNG, JPEG och GIF, och WMF/EMF och bitmappar (DIB) som ritas om till PNG; flytande bilder visas i texten där de är förankrade;
+- länkar (även till bokmärken), sidnummer, antal sidor och datum som fält, övriga fält som sitt senaste resultat;
+- fotnoter och slutnoter, sidhuvud och sidfot (även för första sidan), avsnitt med sidstorlek, marginaler, liggande sidor och spalter, samt dokumentets titel och författare;
+- text i textrutor som stycken efter stycket där rutan är förankrad.
+
+Upphöjd och nedsänkt text, kapitäler och dubbel understrykning visas som vanlig (respektive enkelt understruken) text, eftersom dokumentläget inte visar dem än. Kommentarer, ritobjekt (linjer, rektanglar), bildernas exakta placering och textomflöde, ramar på enskilda sidor av ett stycke, udda/jämna sidhuvuden och formulärfältens funktion visas inte. Spårade ändringar visas som vanlig text, med borttagen text genomstruken. Formler (`EQ`) visas som ren text och inbäddade objekt som sin förhandsbild.
+
+**Word 97–2003** (`.doc`, och `.wps` från Kingsoft WPS, som är samma format) visas med text, teckenformat (fet, kursiv, understruken, genomstruken, typsnitt, storlek, färg och markeringsfärg), styckeformat (justering, indrag, avstånd, radavstånd, tabbstopp, ram och skuggning), rubriker ur formatmallarna, punkt- och numrerade listor, tabeller (även sammanslagna och nästlade celler), bilder (PNG, JPEG, och WMF/EMF och bitmappar som ritas om till PNG, även flytande bilder), länkar, sidnummerfält, fotnoter och slutnoter, sidhuvud och sidfot (även för första sidan), avsnitt med sidformat och spalter, text i textrutor, och dokumentets titel och författare. Word 6 och Word 95 visas med text och vanligt format men utan listor, bilder och sidhuvuden. Kommentarer, formulärfält, borttagen text i spårade ändringar (Kladd visar slutversionen) och de äldsta listorna från Word 6 visas inte. Lösenordsskyddade dokument kan inte öppnas.
+
+**WordPerfect** (`.wpd`, och `.wp`, `.wp5`, `.wp6` och `.wpt` när filen har WordPerfects huvud) i version 5.x och 6 eller senare visas med text (även WordPerfects egna tecken för accenter, typografiska tecken, grekiska och kyrilliska), fet, kursiv, understruken, dubbelt understruken, genomstruken, typsnitt och storlek, justering, indrag, radavstånd, tabeller, sidhuvud och sidfot och fotnoter. Tabbstoppens lägen, bilder, listor, spalter och sidformat följer inte med, och bara det första sidhuvudet och den första sidfoten används. WordPerfect 4.2 och äldre känns inte igen.
+
+**Microsoft Works** (`.wps`) från Works 2 för DOS, Works 3 och 4 för Windows och Works 5–8 och 2000 visas med text, teckenformat, typsnitt och storlek, justering och indrag, och sidhuvud och sidfot (Works 2–4).
+
+Kan Kladd inte läsa filen (okänt format, trasig fil) och LibreOffice är installerat, låter Kladd LibreOffice konvertera den till `.docx` i stället (`soffice --headless --convert-to docx`, med en egen tillfällig profil så att det inte krockar med en LibreOffice som redan är öppen). Då står *Konverterar … med LibreOffice* i hörnet, konverteringen avbryts efter två minuter, och notisen säger att filen konverterades med LibreOffice. Kladd letar efter `soffice` eller `libreoffice` i `PATH`, och på Windows och macOS på LibreOffices vanliga installationsplats. Utan LibreOffice säger felmeddelandet att Kladd inte kunde läsa filen. Ett lösenordsskyddat dokument ger ett eget fel (det går inte att öppna utan lösenordet). Miljövariabeln `KLADD_NO_SOFFICE=1` får Kladd att bortse från LibreOffice.
+
+Fliken har originalets namn men skriver aldrig över originalet: *Spara* öppnar *Spara som* med `.docx` bredvid originalet som förslag, och automatisk sparning är avstängd för fliken.
 
 ### Förlustfri sparning
 

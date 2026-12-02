@@ -2489,7 +2489,7 @@ dependencies = [
 
 [[package]]
 name = "kladd"
-version = "2.20.0"
+version = "2.21.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -2502,6 +2502,7 @@ dependencies = [
  "egui_extras",
  "egui_kittest",
  "encoding_rs",
+ "flate2",
  "fontdb 0.24.0",
  "hayro",
  "ignore",

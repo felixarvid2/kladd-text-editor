@@ -30,7 +30,7 @@ svenska och engelska. Allt beskrivs i [handboken](docs/handbok.md).
 | Markdown | `.md`, `.markdown` | ✓ | ✓ | Läsläge, *Redigera* byter till texten |
 | Word | `.docx` | ✓ | ✓ | Dokumentläge med sidor |
 | Word-mallar och makrofiler | `.dotx`, `.docm`, `.dotm` | ✓ | som `.docx` | Dokumentläge |
-| Äldre dokument | `.doc`, `.rtf`, `.wpd`, `.wps` | ✓ via LibreOffice | *Spara som* `.docx` | Konverteras vid öppning, sedan dokumentläge |
+| Äldre dokument | `.doc`, `.rtf`, `.wpd`, `.wps` | ✓ (egen läsare, LibreOffice som reserv) | *Spara som* `.docx` | Läses vid öppning, sedan dokumentläge |
 | OpenDocument-text (LibreOffice) | `.odt` | ✓ | ✓ | Dokumentläge med sidor |
 | OpenDocument-mall | `.ott` | ✓ | som `.odt` | Dokumentläge |
 | PDF | `.pdf` | ✓ | ✓ | PDF-visare; *Redigera* gör om den till ett dokument |
@@ -53,7 +53,7 @@ svenska och engelska. Allt beskrivs i [handboken](docs/handbok.md).
   text till ett nytt dokument. Läget sparas per fil.
 - **PDF**: sidor kan ordnas, roteras och slås ihop, formulär fyllas i och anteckningar läggas till. Sparningen ändrar
   inte resten av filen.
-- **`.doc`, `.rtf`, `.wpd` och `.wps`** konverteras till `.docx` med LibreOffice när du öppnar dem (LibreOffice måste vara installerat). Originalet skrivs aldrig över: *Spara* frågar efter ett nytt `.docx`-namn. Utan LibreOffice öppnas `.rtf` med en enkel inbyggd läsare (text, fet, kursiv, stycken); övriga ger ett felmeddelande.
+- **`.doc`, `.rtf`, `.wpd` och `.wps`** läses av Kladds egna läsare när du öppnar dem, utan LibreOffice, och visas i dokumentläget. RTF från Word, WordPad och LibreOffice visas med format, rubriker, listor, tabeller (även sammanslagna och nästlade celler), bilder (PNG, JPEG, och WMF/EMF som ritas om till PNG), länkar, fotnoter, sidhuvud och sidfot; kommentarer, flytande placering av bilder och ritobjekt visas inte. Word 97–2003 (`.doc`) visas med i stort sett samma delar (Word 6 och 95 med text och vanligt format), och WordPerfect 5.x och 6+ och Microsoft Works 2–8 med text, teckenformat och stycken (WordPerfect även tabeller, sidhuvud, sidfot och fotnoter). Lösenordsskyddade `.doc` kan inte öppnas. Kan Kladd inte läsa en fil (okänt eller trasigt format) och LibreOffice är installerat konverterar LibreOffice den i stället. Originalet skrivs aldrig över: *Spara* frågar efter ett nytt `.docx`-namn.
 - **Teckenkodning**: UTF-8, UTF-16 och Windows-1252. Radsluten (LF eller CRLF) bevaras.
 - **Bilder** (`.png`, `.jpg`, `.gif`, `.bmp`, `.webp`, `.svg`) kan infogas i dokument. WebP sparas som PNG i `.docx`, `.odt` och PDF; SVG behåller vektorn (SVG-del med PNG-reserv i `.docx` och `.odt`, vektor i PDF, SVG-fil i HTML/EPUB).
 
@@ -88,3 +88,5 @@ står i [handboken](docs/handbok.md#kortkommandon).
 Kladd är licensierat under MIT, se [LICENSE](LICENSE). Typsnitten IBM Plex Sans och IBM Plex Mono används under SIL Open Font License.
 
 Typsnitten Carlito (metriskt lika Calibri) och Caladea (metriskt lika Cambria) används för dokumentläget och PDF-exporten under SIL Open Font License; licenserna ligger i `assets/fonts`.
+
+WordPerfects teckentabeller i `src/legacy/wpd/chars.rs` bygger på libwpd och den filen är licensierad under MPL-2.0 (se `src/legacy/wpd/NOTICE.md`).

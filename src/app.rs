@@ -275,7 +275,7 @@ pub struct KladdApp {
     hl: Highlighter,
     /// Stora textfiler: virtualiserad vy, bakgrundsinläsning, sökning i bitar (`bigfiles`).
     pub(crate) big: crate::bigfiles::State,
-    /// .doc/.rtf som konverteras med LibreOffice i bakgrunden (`legacy`).
+    /// .doc/.rtf/.wpd/.wps (och .ppt) som läses i bakgrunden (`legacy`).
     legacy: crate::legacy::State,
     pub(crate) md_cache: CommonMarkCache,
     pub(crate) find: Find,
@@ -730,33 +730,25 @@ impl KladdApp {
         }
     }
 
-    /// .doc/.rtf/.wpd/.wps: konverteras med LibreOffice i en bakgrundstråd. Utan LibreOffice läses
-    /// .rtf med den enkla inbyggda läsaren och övriga ger ett fel.
+    /// .doc/.rtf/.wpd/.wps: läses av Kladd i en bakgrundstråd, med LibreOffice som reserv (och för .ppt).
     fn open_legacy(&mut self, ctx: &egui::Context, path: &Path) {
         if self.legacy.is_converting(path) {
             return;
         }
-        if let Some(soffice) = crate::legacy::find_soffice() {
-            self.legacy.spawn(ctx, soffice, path);
-            return;
-        }
-        let rtf = std::fs::read(path).ok().and_then(|b| Document::from_rtf_text(self.next_id, path, &b));
-        match rtf {
-            Some(doc) => self.install_doc(ctx, doc, path),
-            None => {
-                self.settings.recent.retain(|p| p != path);
-                self.notify(ctx, crate::legacy::missing_message(path), true);
-            }
-        }
+        self.legacy.spawn(ctx, crate::legacy::find_soffice(), path);
     }
 
-    /// Tar emot filer som LibreOffice har konverterat.
+    /// Tar emot äldre dokument som har lästs (av Kladd eller LibreOffice).
     fn poll_legacy(&mut self, ctx: &egui::Context) {
         for (path, result) in self.legacy.poll(ctx) {
             if self.docs.iter().any(|d| d.path.as_deref() == Some(&path)) {
                 continue;
             }
-            match result.and_then(|bytes| Document::from_converted(self.next_id, &path, bytes)) {
+            let opened = result.and_then(|(bytes, who)| match who {
+                crate::legacy::Reader::Kladd => Document::from_native(self.next_id, &path, bytes),
+                crate::legacy::Reader::LibreOffice => Document::from_converted(self.next_id, &path, bytes),
+            });
+            match opened {
                 Ok(doc) => self.install_doc(ctx, doc, &path),
                 Err(e) => {
                     self.settings.recent.retain(|p| p != &path);
@@ -819,7 +811,7 @@ impl KladdApp {
                 .add_filter(t("Text och Word"), TEXT_EXTENSIONS)
                 .add_filter(t("Word-dokument"), &["docx", "docm", "dotx"])
                 .add_filter(t("OpenDocument-text"), &["odt", "ott"])
-                .add_filter(t("Äldre dokument (via LibreOffice)"), crate::legacy::EXTENSIONS)
+                .add_filter(t("Äldre dokument"), crate::legacy::EXTENSIONS)
                 .add_filter("PDF", &["pdf"])
                 .add_filter(t("E-bok (.epub)"), &["epub"])
                 .add_filter(t("PowerPoint (.pptx)"), crate::pptx::EXTENSIONS);

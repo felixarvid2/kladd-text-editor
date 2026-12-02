@@ -346,28 +346,23 @@ impl Document {
     /// Ett .doc/.rtf/.wpd/.wps som LibreOffice har konverterat till .docx (`docx`). Fliken behåller
     /// originalets sökväg men kan bara sparas med Spara som (`needs_save_as`).
     pub fn from_converted(id: u64, path: &Path, docx: Vec<u8>) -> Result<Self, String> {
+        Self::from_legacy_docx(id, path, docx, crate::legacy::converted_note(path))
+    }
+
+    /// Ett .doc/.rtf/.wpd/.wps som Kladds egna läsare (`legacy::native`) har gjort om till .docx.
+    pub fn from_native(id: u64, path: &Path, docx: Vec<u8>) -> Result<Self, String> {
+        Self::from_legacy_docx(id, path, docx, crate::legacy::native_note(path))
+    }
+
+    fn from_legacy_docx(id: u64, path: &Path, docx: Vec<u8>, note: String) -> Result<Self, String> {
         // En .ppt blir en .pptx som öppnas i presentationsvyn.
         let target = if ext_of(path) == "ppt" { "pptx" } else { "docx" };
         let mut doc = Self::load_bytes(id, path, docx, target)?;
-        let note = crate::legacy::converted_note(path);
         doc.open_note = Some(match doc.open_note.take() {
             Some(n) => format!("{note} {n}"),
             None => note,
         });
         Ok(doc)
-    }
-
-    /// En .rtf som läses med den inbyggda läsaren (utan LibreOffice): Markdown i dokumentläget.
-    pub fn from_rtf_text(id: u64, path: &Path, bytes: &[u8]) -> Option<Self> {
-        let md = crate::legacy::rtf_to_markdown(bytes)?;
-        let mut doc = Self::new_untitled(id, 0);
-        doc.path = Some(path.to_path_buf());
-        doc.saved_hash = hash_text(&md);
-        doc.text = md;
-        doc.docx = true;
-        doc.word_view = true;
-        doc.open_note = Some(crate::i18n::t("Enkel läsning av RTF utan LibreOffice: bara text, fet, kursiv och stycken. Installera LibreOffice för full återgivning. Spara som skapar en .docx.").to_owned());
-        Some(doc)
     }
 
     /// En flik i PDF-visaren: ingen text, aldrig ändrad.
@@ -472,6 +467,14 @@ impl Document {
                 untitled_index: 0,
                 rev: 0,
             });
+        }
+        // Äldre dokument som når hit utan bakgrundstråden (återställning, versioner) läses direkt.
+        if ext != "ppt" && crate::legacy::EXTENSIONS.contains(&ext.as_str()) && crate::legacy::native::sniff(&bytes).is_some() {
+            return match crate::legacy::native_docx(&bytes) {
+                Ok(docx) => Self::from_native(id, path, docx),
+                Err(e) if e.starts_with(crate::legacy::PASSWORD_PREFIX) => Err(crate::legacy::password_message(path)),
+                Err(_) => Err(crate::legacy::unreadable_message(path)),
+            };
         }
         if matches!(ext.as_str(), "doc" | "ppt") && bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
             return Err(crate::legacy::missing_message(path));
