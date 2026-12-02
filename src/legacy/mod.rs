@@ -3,6 +3,10 @@
 //! samma sätt till .pptx och öppnas i presentationsvyn. Utan LibreOffice ger Kladd ett tydligt fel;
 //! .rtf läses då med en enkel inbyggd läsare (text, fet, kursiv, stycken).
 
+pub mod cfb;
+pub mod model;
+pub mod ooxml;
+
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
