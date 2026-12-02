@@ -30,7 +30,7 @@ use crate::theme::Palette;
 use crate::{i18n::t, tf};
 
 /// Filändelser för äldre dokument (läses av Kladd; .ppt konverteras med LibreOffice).
-pub const EXTENSIONS: &[&str] = &["doc", "rtf", "wpd", "wps", "ppt"];
+pub const EXTENSIONS: &[&str] = &["doc", "rtf", "wpd", "wps", "wp", "wp5", "wp6", "wpt", "ppt"];
 
 /// Så länge får en konvertering ta innan den avbryts.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
@@ -56,6 +56,8 @@ fn classify(ext: &str, head: &[u8]) -> bool {
         "ppt" => head.starts_with(&OLE_MAGIC),
         "doc" | "rtf" => head.starts_with(&OLE_MAGIC) || head.starts_with(b"{\\rtf") || head.starts_with(b"\xFFWPC"),
         "wpd" | "wps" => true,
+        // Andra WordPerfect-ändelser bara när huvudet visar att det är WordPerfect.
+        "wp" | "wp5" | "wp6" | "wpt" => head.starts_with(b"\xFFWPC"),
         _ => false,
     }
 }
@@ -389,6 +391,10 @@ mod tests {
         // En .doc som egentligen är RTF (vanligt från äldre program) läses som RTF.
         assert!(classify("doc", b"{\\rtf1"));
         assert!(!classify("ppt", b"{\\rtf1"));
+        // WordPerfect med andra ändelser, men bara med WordPerfect-huvud.
+        assert!(classify("wp", b"\xFFWPC\x10\x00"));
+        assert!(classify("wp5", b"\xFFWPC"));
+        assert!(!classify("wp", b"vanlig text"));
     }
 
     #[test]

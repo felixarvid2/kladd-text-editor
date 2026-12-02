@@ -196,6 +196,7 @@ impl<'a> Cfb<'a> {
     }
 
     /// Alla poster (för felsökning och för att känna igen format).
+    #[cfg(test)]
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }

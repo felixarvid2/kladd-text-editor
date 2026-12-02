@@ -311,6 +311,7 @@ pub enum NumKind {
 
 impl Para {
     /// Stycke med bara text i ett format.
+    #[cfg(test)]
     pub fn text(s: &str, rp: RunProps) -> Self {
         Para { props: ParaProps::default(), content: vec![Inline::Text(s.to_owned(), rp)] }
     }
@@ -337,6 +338,7 @@ fn inline_plain(content: &[Inline], s: &mut String) {
 
 impl Doc {
     /// Hela brödtextens text, ett stycke per rad (tabellceller avskilda med tabb). För prov.
+    #[cfg(test)]
     pub fn plain(&self) -> String {
         let mut out = String::new();
         blocks_plain(&self.body, &mut out);
@@ -344,6 +346,7 @@ impl Doc {
     }
 }
 
+#[cfg(test)]
 fn blocks_plain(blocks: &[Block], out: &mut String) {
     for b in blocks {
         match b {

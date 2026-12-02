@@ -81,6 +81,7 @@ impl Builder {
         self.text.push(c);
     }
 
+    #[cfg(test)]
     pub fn str(&mut self, s: &str) {
         for c in s.chars() {
             self.ch(c);
