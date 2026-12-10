@@ -1193,7 +1193,7 @@ impl KladdApp {
                 }
                 None => false,
             };
-            let reveal = if focused && !quiet { tables::reveal_range(&self.docs[self.active].text, sel_now.clone()) } else { 0..0 };
+            let reveal = if focused && !quiet { tables::reveal_for_selection(&self.docs[self.active].text, sel_now.clone()) } else { 0..0 };
             let heads = self.word.headings(doc_id, &self.docs[self.active].text);
             let mut toc_click: Option<usize> = None;
 
@@ -1320,6 +1320,14 @@ impl KladdApp {
                 let min_h = geom.text_h();
                 // Ångra och gör om med ändringshistoriken (egui:s egen sparar en hel kopia av texten per steg).
                 let range_before = TextEditState::load(&ctx, id).and_then(|s| s.cursor.char_range()).unwrap_or_default();
+                // En markering över flera rader har dold markup: kom ihåg den, så att halva taggar kan
+                // läggas tillbaka om markeringen ersätts (se `markup::keep_hidden_tags`).
+                let hidden_sel = {
+                    let r = range_before.as_sorted_char_range();
+                    (r.start != r.end)
+                        .then(|| (char_to_byte(&doc.text, r.start.0), char_to_byte(&doc.text, r.end.0)))
+                        .and_then(|(a, b)| doc.text.get(a..b).filter(|d| d.contains('\n')).map(|d| (a, doc.text.len() - b, d.to_owned())))
+                };
                 let mut undone: Option<egui::text::CCursorRange> = None;
                 if let Some((r, t)) = crate::undo::before_show(&ctx, id, ui.memory(|m| m.has_focus(id)), &range_before, &doc.text) {
                     doc.text = t;
@@ -1344,7 +1352,16 @@ impl KladdApp {
                     })
                     .inner;
 
+                if out.response.changed()
+                    && undone.is_none()
+                    && let Some((start, suffix, deleted)) = &hidden_sel
+                    && let Some(fixed) = markup::keep_hidden_tags(&doc.text, *start, *suffix, deleted)
+                {
+                    doc.text = fixed;
+                }
                 crate::undo::after_show(&ctx, id, &out.cursor_range.unwrap_or(range_before), &doc.text);
+                // Markera genom att dra mot kanten: rulla vidare.
+                crate::dragscroll::autoscroll(ui, &out.response);
                 // Som egui:s eget ångra: markören som ångra eller gör om lämnade ska synas.
                 if let Some(r) = undone {
                     let c = out.galley.pos_from_cursor(r.primary).translate(out.galley_pos.to_vec2()).expand(1.5);

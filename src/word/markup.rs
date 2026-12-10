@@ -3824,6 +3824,71 @@ pub fn count(_text: &str, a: &Analysis) -> (usize, usize) {
     (vis.split_whitespace().count(), chars)
 }
 
+/// Taggarna i `deleted` som inte har sin motsvarighet där: först stängningar (vars öppning ligger
+/// före) och sedan öppningar (vars stängning ligger efter), i ordning. HTML-taggar som `<span …>` och
+/// `<u>` och Kladds kommentarsmarkörer `<!--k:c:N-->`/`<!--k:/c:N-->`.
+fn unmatched_tags(deleted: &str) -> String {
+    const VOID: [&str; 5] = ["br", "img", "hr", "wbr", "col"];
+    let mut open: Vec<(String, &str)> = Vec::new();
+    let mut closers = String::new();
+    let mut rest = deleted;
+    while let Some(i) = rest.find('<') {
+        let tail = &rest[i..];
+        let Some(end) = tail.find('>') else { break };
+        let tag = &tail[..=end];
+        rest = &tail[end + 1..];
+        let (name, closing) = if let Some(c) = tag.strip_prefix("<!--k:") {
+            // Kommentarsområden: `<!--k:c:3-->` och `<!--k:/c:3-->`; övriga `<!--…-->` är inga par.
+            match c.strip_prefix('/') {
+                Some(c) if c.starts_with("c:") => (format!("k:{}", c.trim_end_matches("-->")), true),
+                None if c.starts_with("c:") && !c.contains(' ') => (format!("k:{}", c.trim_end_matches("-->")), false),
+                _ => continue,
+            }
+        } else if tag.starts_with("<!--") {
+            continue;
+        } else {
+            let body = tag[1..tag.len() - 1].trim_end_matches('/');
+            let closing = body.starts_with('/');
+            let name: String = body.trim_start_matches('/').chars().take_while(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+            if name.is_empty() || !tag[1..].trim_start_matches('/').starts_with(|c: char| c.is_ascii_alphabetic()) || VOID.contains(&name.as_str()) || tag.ends_with("/>") {
+                continue;
+            }
+            (name, closing)
+        };
+        if closing {
+            if open.last().is_some_and(|(n, _)| *n == name) {
+                open.pop();
+            } else {
+                closers.push_str(tag);
+            }
+        } else {
+            open.push((name, tag));
+        }
+    }
+    closers + &open.iter().map(|(_, t)| *t).collect::<String>()
+}
+
+/// Efter att en markering över flera rader (där markupen var dold) har ersatts: lägger tillbaka de
+/// taggar i den borttagna texten som hörde ihop med något utanför markeringen, så att inga halva
+/// `<span …>`/`</span>` blir kvar och syns som text. `new` är texten efter ändringen, `start` var
+/// markeringens början och `suffix` antalet byte efter markeringen (oförändrade). Taggarna läggs
+/// efter den inskrivna texten, så att markören står kvar. `None` om inget behövde läggas tillbaka.
+pub fn keep_hidden_tags(new: &str, start: usize, suffix: usize, deleted: &str) -> Option<String> {
+    let end = new.len().checked_sub(suffix)?;
+    if end < start || !new.is_char_boundary(start) || !new.is_char_boundary(end) {
+        return None;
+    }
+    let tags = unmatched_tags(deleted);
+    if tags.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(new.len() + tags.len());
+    out.push_str(&new[..end]);
+    out.push_str(&tags);
+    out.push_str(&new[end..]);
+    Some(out)
+}
+
 pub fn reveal_range(text: &str, sel: Range<usize>) -> Range<usize> {
     let (s, e) = norm_sel(text, &sel);
     line_start(text, s)..line_end(text, e)
@@ -3834,6 +3899,31 @@ pub fn reveal_range(text: &str, sel: Range<usize>) -> Range<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raderad_markering_lamnar_inga_halva_taggar() {
+        let old = "a\n<span style=\"x\">rad 3</span><!--k:pp sp=\"b=0\"-->\n<span style=\"x\">rad 4</span>\n<span style=\"y\">rad 5</span>\n";
+        // Från före radens <span> till mitt i rad 5: rad 5:s <span> behålls.
+        let s = old.find("<span style=\"x\">rad 3").unwrap();
+        let e = old.find("5</span>").unwrap();
+        let new = format!("{}{}", &old[..s], &old[e..]);
+        let fixed = keep_hidden_tags(&new, s, old.len() - e, &old[s..e]).unwrap();
+        assert_eq!(fixed, "a\n<span style=\"y\">5</span>\n");
+        // Hela rader från efter <span> till före nästa: stängningen behålls, och text skriven i
+        // markeringen hamnar före taggarna.
+        let s = old.find("rad 3").unwrap();
+        let e = old.find("<span style=\"y\">").unwrap();
+        let new = format!("{}X{}", &old[..s], &old[e..]);
+        let fixed = keep_hidden_tags(&new, s, old.len() - e, &old[s..e]).unwrap();
+        assert_eq!(fixed, "a\n<span style=\"x\">X</span><span style=\"y\">rad 5</span>\n");
+        // Balanserat innehåll och vanlig text: inget att göra.
+        assert!(keep_hidden_tags("ab", 1, 0, "x\n<u>y</u>\n").is_none());
+        // Kommentarsmarkörer räknas som par, andra kommentarer inte.
+        assert_eq!(unmatched_tags("<!--k:c:3-->a\n<!--k:pp x-->b<!--k:/c:4-->"), "<!--k:/c:4--><!--k:c:3-->");
+        // Trasiga intervall ger None i stället för panik.
+        assert!(keep_hidden_tags("å", 1, 0, "<u>\n").is_none());
+        assert!(keep_hidden_tags("ab", 3, 0, "<u>\n").is_none());
+    }
 
     /// Biten som innehåller första förekomsten av `needle` (som också ska rymmas i den).
     fn pc(text: &str, needle: &str) -> Piece {

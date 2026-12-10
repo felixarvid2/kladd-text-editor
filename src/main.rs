@@ -14,6 +14,7 @@ mod codehl;
 mod doc;
 mod epub;
 mod docx;
+mod dragscroll;
 mod docx_notes;
 mod docx_runs;
 mod docx_para;
