@@ -10,6 +10,11 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 - **Markera genom att dra förbi kanten rullar texten.** När du markerar med musen och drar nedåt eller uppåt mot fönstrets kant (eller utanför det) rullar texten vidare, så att du kan markera mer än det som syns. Nära kanten går det långsamt, och ju längre ut du drar, desto fortare. Det gäller både textläget och dokumentläget.
 
+### Rättat
+
+- **Dokumentläget visar inte längre formatkoden när du markerar flera rader.** Tidigare visades Kladds dolda kod (till exempel `<span style=…>`) på varje markerad rad. Nu syns den bara på raden där du skriver, som förut.
+- **Att radera eller skriva över en markering över flera rader lämnar inga halva formatkoder.** Om markeringen började eller slutade mitt i en dold kod kunde till exempel `</span>` bli kvar och synas som text. Nu ligger koder som hör till text utanför markeringen kvar hela.
+
 ## [2.21.0] – 2026-12-02
 
 ### Nytt

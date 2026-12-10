@@ -135,6 +135,17 @@ pub enum Action {
     Edit(Edit),
 }
 
+/// Det som ska visas som markup när markören eller markeringen är `sel`: en markering över flera
+/// rader visar ingen markup alls (annars blir varje markerad rad rå kod medan man markerar), annars
+/// raden (eller tabellcellen) där markören står.
+pub fn reveal_for_selection(text: &str, sel: Range<usize>) -> Range<usize> {
+    let (a, b) = (sel.start.min(sel.end).min(text.len()), sel.start.max(sel.end).min(text.len()));
+    if text.get(a..b).is_some_and(|s| s.contains('\n')) {
+        return 0..0;
+    }
+    reveal_range(text, sel)
+}
+
 /// Reveal-intervall: med markören i en tabell bara cellen (eller cellerna) markeringen berör, så
 /// att inline-markup visas dämpad utan att pipor eller avgränsarrad avslöjas. Annars hela rader.
 pub fn reveal_range(text: &str, sel: Range<usize>) -> Range<usize> {
@@ -649,6 +660,20 @@ impl KladdApp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn markering_over_flera_rader_visar_ingen_markup() {
+        let t = "<span style=\"x\">rad 1</span>\n<span style=\"x\">rad 2</span>\n<span style=\"x\">rad 3</span>\n";
+        let l2 = t.find("rad 2").unwrap();
+        // Markören (eller en markering på en rad) visar sin rad.
+        let one = super::reveal_for_selection(t, l2..l2);
+        assert!(one.start <= l2 && one.end > l2 && one.end <= t.find("<span style=\"x\">rad 3").unwrap());
+        assert_eq!(super::reveal_for_selection(t, l2..l2 + 3), one);
+        // Över flera rader, åt båda hållen: ingen markup.
+        let l3 = t.find("rad 3").unwrap();
+        assert_eq!(super::reveal_for_selection(t, l2..l3), 0..0);
+        assert_eq!(super::reveal_for_selection(t, l3..l2), 0..0);
+    }
+
     use super::*;
 
     const T: &str = "| Namn | Id |\n| --- | --- |\n| Alex | 7 |\n";
