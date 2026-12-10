@@ -2358,6 +2358,8 @@ impl KladdApp {
                                 .show(ui);
 
                             crate::undo::after_show(ui.ctx(), id, &out.cursor_range.unwrap_or(range_before), &doc.text);
+                            // Markera genom att dra mot kanten: rulla vidare.
+                            crate::dragscroll::autoscroll(ui, &out.response);
                             // Som egui:s eget ångra: markören som ångra eller gör om lämnade ska synas.
                             if let Some(r) = undone {
                                 let c = out.galley.pos_from_cursor(r.primary).translate(out.galley_pos.to_vec2()).expand(1.5);

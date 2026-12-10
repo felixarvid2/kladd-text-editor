@@ -4,6 +4,12 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+## [2.21.1] – 2026-12-10
+
+### Nytt
+
+- **Markera genom att dra förbi kanten rullar texten.** När du markerar med musen och drar nedåt eller uppåt mot fönstrets kant (eller utanför det) rullar texten vidare, så att du kan markera mer än det som syns. Nära kanten går det långsamt, och ju längre ut du drar, desto fortare. Det gäller både textläget och dokumentläget.
+
 ## [2.21.0] – 2026-12-02
 
 ### Nytt
