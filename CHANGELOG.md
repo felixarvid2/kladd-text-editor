@@ -6,6 +6,9 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 - **Excel** – skapa, öppna och redigera `.xlsx` med bladflikar, sökning och ett formelfält.
   Excel räknar om formlerna. `.xls`, `.xlsb` och `.xlsm` öppnas för läsning.
+  I `.xlsx` och `.xlsm` visar rutnätet även inbäddade diagram, färger, textstilar, kantlinjer,
+  talformat, sammanslagna celler och vissa villkorsstyrda format. Dölj diagram med *Diagram*
+  i verktygsraden för att komma åt cellerna under dem.
 
 ## [2.21.1] – 2026-12-10
 

@@ -4,6 +4,11 @@
 
 /// Formaterar `v` med formatkoden `code`.
 pub fn format(v: f64, code: &str) -> String {
+    format_cell(v, code, false, false)
+}
+
+/// Lokalisera bara själva talet. Citerad text och datumavgränsare kommer från formatkoden.
+pub(crate) fn format_cell(v: f64, code: &str, swedish: bool, epoch1904: bool) -> String {
     if !v.is_finite() {
         return String::new();
     }
@@ -19,9 +24,9 @@ pub fn format(v: f64, code: &str) -> String {
     let s = if sec.trim().is_empty() || sec.eq_ignore_ascii_case("general") {
         general(v.abs())
     } else if is_date(&sec) {
-        return date(v, &sec);
+        return date(if epoch1904 { v + 1462.0 } else { v }, &sec);
     } else {
-        number(v.abs(), &sec)
+        number(v.abs(), &sec, swedish)
     };
     if neg_sign && !s.is_empty() && s.chars().any(|c| c.is_ascii_digit() && c != '0') {
         format!("-{s}")
@@ -138,7 +143,7 @@ fn is_date(s: &str) -> bool {
 }
 
 /// Talformat: siffror (`0`, `#`, `?`), tusental (`,`), decimaler, procent, exponent och text.
-fn number(v: f64, sec: &str) -> String {
+fn number(v: f64, sec: &str, swedish: bool) -> String {
     let lit_free: String = {
         let mut s = String::new();
         let mut quoted = false;
@@ -180,6 +185,7 @@ fn number(v: f64, sec: &str) -> String {
     } else {
         fixed(v, decimals, min_frac, thousands, min_int)
     };
+    let body = if swedish { body.replace(',', "\u{a0}").replace('.', ",") } else { body };
     // Sätt ihop med texten runt sifferdelen.
     let mut out = String::new();
     let mut placed = false;

@@ -21,6 +21,7 @@ pub struct Rel {
 }
 
 /// Ett uppackat paket.
+#[derive(Default)]
 pub struct Package {
     /// Delnamn (utan inledande `/`) → innehåll (delat, så att en redigering inte kopierar allt).
     pub parts: HashMap<String, Arc<Vec<u8>>>,

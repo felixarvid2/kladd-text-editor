@@ -13,6 +13,7 @@ pub(super) struct State {
     focus_grid: bool,
     focus_bar: bool,
     no_match: bool,
+    charts: super::charts::Cache,
 }
 
 impl Workbook {
@@ -34,17 +35,14 @@ impl Workbook {
 
     fn select(&mut self, pos: Pos) {
         let sheet = &mut self.sheets[self.active];
-        sheet.selected = pos;
+        sheet.selected = sheet.layout.merged(pos).0;
         self.view.typing = false;
         self.view.reveal = true;
     }
 
     fn step(&mut self, dr: i32, dc: i32) {
-        let (r, c) = self.sheets[self.active].selected;
-        self.select((
-            r.saturating_add_signed(dr).min(super::ROWS - 1),
-            c.saturating_add_signed(dc).min(super::COLS - 1),
-        ));
+        let sheet = &self.sheets[self.active];
+        self.select(sheet.layout.step(sheet.selected, dr, dc));
     }
 
     fn find_next(&mut self) {
@@ -91,6 +89,13 @@ impl Workbook {
                 ui.colored_label(p.muted, t("Ingen träff"));
             }
             ui.separator();
+            if !self.sheets[self.active].charts.is_empty() {
+                let mut show = !self.view.charts.hidden;
+                if ui.checkbox(&mut show, t("Diagram")).changed() {
+                    self.view.charts.hidden = !show;
+                }
+                ui.separator();
+            }
             ScrollArea::horizontal().id_salt("sheets").show(ui, |ui| {
                 for (i, s) in self.sheets.iter().enumerate() {
                     if ui.selectable_label(i == self.active, &s.name).clicked() {
@@ -184,17 +189,16 @@ impl Workbook {
         let sheet = &self.sheets[self.active];
         let rows = (sheet.extent.0.max(sheet.selected.0) + 32).max(100).min(super::ROWS);
         let cols = (sheet.extent.1.max(sheet.selected.1) + 8).max(26).min(super::COLS);
-        let w = (size * 10.0).max(95.0);
-        let h = (size * 1.9).round().max(23.0);
-        let gutter = (size * 5.0).max(54.0);
-        let font = FontId::proportional(size);
-        let small = FontId::proportional((size - 1.0).max(10.0));
+        let scale = size / crate::app::DEFAULT_FONT_SIZE;
+        let h = (size * 1.9).round().max(23.);
+        let gutter = (size * 5.).max(54.);
+        let small = FontId::proportional((size - 1.).max(10.));
+        let headers = vec2(gutter, h);
+        let full = headers + sheet.layout.offset((rows, cols)) * scale;
         ScrollArea::both().id_salt(("grid", self.active)).auto_shrink([false, false]).show_viewport(ui, |ui, vp| {
-            let (rect, resp) =
-                ui.allocate_exact_size(vec2(gutter + cols as f32 * w, (rows + 1) as f32 * h), Sense::click());
-            let start = rect.min + vec2(gutter, h);
+            let (rect, resp) = ui.allocate_exact_size(full.max(vp.size()), Sense::click());
+            let start = rect.min + headers;
             let corner = rect.min + vp.min.to_vec2();
-            let cell = |(r, c): Pos| Rect::from_min_size(start + vec2(c as f32 * w, r as f32 * h), vec2(w, h));
             let take_focus = std::mem::take(&mut self.view.focus_grid) || focus;
             if take_focus {
                 resp.request_focus();
@@ -204,10 +208,17 @@ impl Workbook {
             {
                 resp.request_focus();
                 if pt.x >= corner.x + gutter && pt.y >= corner.y + h {
-                    self.select((((pt.y - start.y) / h) as u32, ((pt.x - start.x) / w) as u32));
-                    if resp.double_clicked() {
-                        self.view.focus_bar = true;
-                        ui.ctx().request_repaint();
+                    let sheet = &self.sheets[self.active];
+                    let local = (pt - start) / scale;
+                    if !self.view.charts.covers(sheet, local.to_pos2()) {
+                        self.select((
+                            sheet.layout.rows.index(local.y).min(super::ROWS - 1),
+                            sheet.layout.cols.index(local.x).min(super::COLS - 1),
+                        ));
+                        if resp.double_clicked() {
+                            self.view.focus_bar = true;
+                            ui.ctx().request_repaint();
+                        }
                     }
                 }
             }
@@ -224,44 +235,49 @@ impl Workbook {
                 }
             }
             let sheet = &self.sheets[self.active];
+            let layout = &sheet.layout;
+            let area = |a, b| {
+                let r = layout.range(a, b);
+                Rect::from_min_size(start + r.min.to_vec2() * scale, r.size() * scale)
+            };
+            let (a, b) = layout.merged(sheet.selected);
+            let selected = area(a, b);
             if std::mem::take(&mut self.view.reveal) {
-                let cr = cell(sheet.selected);
-                ui.scroll_to_rect(Rect::from_min_max(cr.min - vec2(gutter, h), cr.max), None);
+                ui.scroll_to_rect(Rect::from_min_max(selected.min - headers, selected.max), None);
             }
             let painter = ui.painter();
-            let line = Stroke::new(1.0, p.line);
-            let rr = (vp.min.y / h) as u32..rows.min((vp.max.y / h).ceil() as u32);
-            let cc = (vp.min.x / w) as u32..cols.min((vp.max.x / w).ceil() as u32);
-            for r in rr.clone() {
-                for c in cc.clone() {
-                    let cr = cell((r, c));
-                    let selected = sheet.selected == (r, c);
-                    if selected {
-                        painter.rect_filled(cr, 0.0, p.selection);
+            let line = Stroke::new(1., p.line);
+            let body = painter.with_clip_rect(Rect::from_min_max(corner + headers, ui.clip_rect().max));
+            let rr = layout.rows.visible(vp.min.y / scale, (vp.max.y - h) / scale, rows);
+            let cc = layout.cols.visible(vp.min.x / scale, (vp.max.x - gutter) / scale, cols);
+            let merges: Vec<_> =
+                layout.merges.iter().copied().filter(|&(a, b)| area(a, b).intersects(body.clip_rect())).collect();
+            let paint = |pos, cr: Rect| {
+                let format = self.styles.at(sheet, pos, self.revision != 0);
+                if layout.grid && format.fill.is_none() {
+                    body.rect_stroke(cr, 0., line, StrokeKind::Inside);
+                }
+                let text = format.text(sheet, pos, self.revision != 0, self.styles.epoch1904);
+                let right = sheet.display(pos, self.revision != 0).1;
+                format.paint(&body, cr, p, size, text, right);
+            };
+            for &r in &rr {
+                for &c in &cc {
+                    if merges.iter().any(|&((y, x), (yy, xx))| (y..=yy).contains(&r) && (x..=xx).contains(&c)) {
+                        continue;
                     }
-                    painter.rect_stroke(
-                        cr,
-                        0.0,
-                        if selected { Stroke::new(2.0, p.accent) } else { line },
-                        StrokeKind::Inside,
-                    );
-                    let (value, right) = sheet.display((r, c), self.revision != 0);
-                    if !value.is_empty() {
-                        let inner = cr.shrink(5.0);
-                        let (at, align) = if right {
-                            (inner.right_center(), Align2::RIGHT_CENTER)
-                        } else {
-                            (inner.left_center(), Align2::LEFT_CENTER)
-                        };
-                        let text: String = value.lines().next().unwrap_or_default().chars().take(100).collect();
-                        painter.with_clip_rect(cr.shrink(2.0)).text(at, align, text, font.clone(), p.text);
-                    }
+                    paint((r, c), area((r, c), (r, c)));
                 }
             }
+            for (a, b) in merges {
+                paint(a, area(a, b));
+            }
+            body.rect_stroke(selected, 0., Stroke::new(2., p.accent), StrokeKind::Inside);
+            self.view.charts.paint(&body, start, scale, &self.sheets, self.active, self.revision, &self.styles);
             let header = |rect: Rect, label: String, active: bool| {
                 painter.rect_filled(rect, 0.0, if active { p.surface_hover } else { p.chrome });
                 painter.rect_stroke(rect, 0.0, line, StrokeKind::Inside);
-                painter.text(
+                painter.with_clip_rect(rect).text(
                     rect.center(),
                     Align2::CENTER_CENTER,
                     label,
@@ -271,14 +287,20 @@ impl Workbook {
             };
             for c in cc {
                 header(
-                    Rect::from_min_size(pos2(cell((0, c)).left(), corner.y), vec2(w, h)),
+                    Rect::from_min_size(
+                        pos2(start.x + layout.cols.offset(c) * scale, corner.y),
+                        vec2((layout.cols.offset(c + 1) - layout.cols.offset(c)) * scale, h),
+                    ),
                     column(c),
                     c == sheet.selected.1,
                 );
             }
             for r in rr {
                 header(
-                    Rect::from_min_size(pos2(corner.x, cell((r, 0)).top()), vec2(gutter, h)),
+                    Rect::from_min_size(
+                        pos2(corner.x, start.y + layout.rows.offset(r) * scale),
+                        vec2(gutter, (layout.rows.offset(r + 1) - layout.rows.offset(r)) * scale),
+                    ),
                     (r + 1).to_string(),
                     r == sheet.selected.0,
                 );

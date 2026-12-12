@@ -1,6 +1,10 @@
 //! Excel-flikar. Originalpaketet är oföränderligt. Bladen lagrar bara använda
 //! celler och de ändringar som ska skrivas tillbaka vid nästa sparning.
+mod charts;
+mod conditional;
+mod layout;
 mod package;
+mod styles;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -54,10 +58,15 @@ struct Cell {
     value: String,
     formula: Option<String>,
     number: bool,
+    serial: Option<f64>,
 }
 
 impl Cell {
     fn new(data: Data, formula: Option<String>) -> Self {
+        let serial = match &data {
+            Data::DateTime(d) => Some(d.as_f64()),
+            _ => None,
+        };
         let number = matches!(data, Data::Float(_) | Data::Int(_) | Data::DateTime(_));
         let value = match data {
             Data::String(s) => s,
@@ -80,7 +89,7 @@ impl Cell {
             Data::Bool(false) => "FALSE".into(),
             other => other.to_string(),
         };
-        Self { value, number, formula: formula.map(|s| format!("={s}")) }
+        Self { value, number, serial, formula: formula.map(|s| format!("={s}")) }
     }
 }
 
@@ -94,6 +103,9 @@ struct Sheet {
     part: Option<String>,
     locked: Vec<(Pos, Pos)>,
     selected: Pos,
+    layout: layout::Layout,
+    charts: Vec<charts::Chart>,
+    rules: Vec<conditional::Rule>,
 }
 
 impl Sheet {
@@ -149,6 +161,7 @@ struct Change {
 
 pub struct Workbook {
     source: Vec<u8>,
+    styles: styles::Styles,
     sheets: Vec<Sheet>,
     active: usize,
     undo: Vec<Change>,
@@ -170,6 +183,7 @@ impl Workbook {
 
     fn read(bytes: Vec<u8>, ext: &str) -> Result<Self> {
         let mut sheets = Vec::new();
+        let mut styles = styles::Styles::default();
         let mut remaining = 1_000_000usize;
         let mut budget = 128 * 1024 * 1024usize;
         let mut add = |sheet: &mut Sheet, pos: Pos, data: Data, formula: Option<String>| -> Result<()> {
@@ -207,9 +221,8 @@ impl Workbook {
                     }
                     sheets.push(sheet);
                 }
-                if ext == "xlsx" {
-                    package::map_parts(&bytes, &mut sheets)?;
-                }
+                styles.epoch1904 = book.has_1904_epoch();
+                package::map_parts(&bytes, &mut sheets, &mut styles, ext == "xlsx")?;
             }
             "xlsb" => {
                 let mut book = Xlsb::new(input)?;
@@ -241,6 +254,7 @@ impl Workbook {
         }
         Ok(Self {
             source: bytes,
+            styles,
             sheets,
             active: 0,
             undo: vec![],
@@ -285,6 +299,9 @@ impl Workbook {
         if !sheet.editable() || sheet.input(pos) == text {
             return;
         }
+        for rule in &mut sheet.rules {
+            rule.invalidate(pos);
+        }
         let previous = sheet.edits.insert(pos, text);
         if !self.view.typing {
             self.undo.push(Change { sheet: self.active, pos, previous, revision: self.revision });
@@ -303,6 +320,9 @@ impl Workbook {
         self.active = change.sheet;
         let sheet = &mut self.sheets[self.active];
         sheet.selected = change.pos;
+        for rule in &mut sheet.rules {
+            rule.invalidate(change.pos);
+        }
         change.previous = match change.previous {
             Some(s) => sheet.edits.insert(change.pos, s),
             None => sheet.edits.remove(&change.pos),

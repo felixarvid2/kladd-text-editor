@@ -89,6 +89,7 @@ pub struct EmbeddedFont {
 }
 
 /// En öppnad presentation.
+#[derive(Default)]
 pub struct Deck {
     pub pkg: Package,
     /// Bildstorlek i EMU (`p:sldSz`).

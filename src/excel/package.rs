@@ -12,10 +12,10 @@ const BOOK: &str = "xl/workbook.xml";
 const RELS: &str = "xl/_rels/workbook.xml.rels";
 const TYPES: &str = "[Content_Types].xml";
 const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(super) const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const LIMIT: u64 = 256 << 20;
-type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
+pub(super) type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
 pub(super) fn blank() -> Result<Vec<u8>> {
     let mut out = ZipWriter::new(Cursor::new(Vec::new()));
@@ -46,7 +46,7 @@ pub(super) fn check_size(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn read(zip: &mut Archive<'_>, part: &str) -> Result<String> {
+pub(super) fn read(zip: &mut Archive<'_>, part: &str) -> Result<String> {
     let mut xml = String::new();
     zip.by_name(part)?.take(LIMIT + 1).read_to_string(&mut xml)?;
     if xml.len() as u64 > LIMIT {
@@ -55,7 +55,7 @@ fn read(zip: &mut Archive<'_>, part: &str) -> Result<String> {
     Ok(xml)
 }
 
-fn paths(zip: &mut Archive<'_>, owner: &str, kind: &str) -> Result<BTreeMap<String, String>> {
+pub(super) fn paths(zip: &mut Archive<'_>, owner: &str, kind: &str) -> Result<BTreeMap<String, String>> {
     let (dir, file) = owner.rsplit_once('/').ok_or(t("Ogiltigt kalkylblad."))?;
     let rels = read(zip, &format!("{dir}/_rels/{file}.rels"))?;
     let rels = Document::parse(&rels)?;
@@ -81,28 +81,65 @@ fn paths(zip: &mut Archive<'_>, owner: &str, kind: &str) -> Result<BTreeMap<Stri
     Ok(parts)
 }
 
-fn bounds(range: &str) -> Option<(Pos, Pos)> {
+pub(super) fn bounds(range: &str) -> Option<(Pos, Pos)> {
     let (a, b) = range.split_once(':').unwrap_or((range, range));
     Some((position(a)?, position(b)?))
 }
 
-pub(super) fn map_parts(bytes: &[u8], sheets: &mut [Sheet]) -> Result<()> {
+pub(super) fn map_parts(
+    bytes: &[u8],
+    sheets: &mut [Sheet],
+    styles: &mut super::styles::Styles,
+    editable: bool,
+) -> Result<()> {
     let mut zip = ZipArchive::new(Cursor::new(bytes))?;
-    if zip.file_names().any(|n| n.starts_with("_xmlsignatures/") || n.ends_with("vbaProject.bin")) {
-        return Ok(());
+    let editable =
+        editable && !zip.file_names().any(|n| n.starts_with("_xmlsignatures/") || n.ends_with("vbaProject.bin"));
+    if let Some(path) = paths(&mut zip, BOOK, "/theme")?.values().next()
+        && let Ok(xml) = read(&mut zip, path)
+        && let Some(root) = crate::pptx::xml::parse(xml.as_bytes())
+    {
+        styles.theme = crate::pptx::model::parse_theme(&root);
+    }
+    styles.complete_theme();
+    if let Some(path) = paths(&mut zip, BOOK, "/styles")?.values().next()
+        && let Ok(xml) = read(&mut zip, path)
+    {
+        styles.read(&xml);
     }
     let parts = paths(&mut zip, BOOK, "/worksheet")?;
     let xml = read(&mut zip, BOOK)?;
     let book = Document::parse(&xml)?;
-    if book.root_element().default_namespace() != Some(NS) {
-        return Ok(());
-    }
+    let editable = editable && book.root_element().default_namespace() == Some(NS);
     for node in book.descendants().filter(|n| n.has_tag_name((NS, "sheet"))) {
         let Some(sheet) = sheets.iter_mut().find(|s| Some(s.name.as_str()) == node.attribute("name")) else { continue };
         let Some(part) = node.attribute((OFFICE, "id")).and_then(|id| parts.get(id)) else { continue };
         let xml = read(&mut zip, part)?;
         let doc = Document::parse(&xml)?;
-        if doc.root_element().default_namespace() != Some(NS)
+        let root = doc.root_element();
+        let layout = super::layout::Layout::read(root);
+        for &pos in layout.styles.keys() {
+            sheet.include(pos);
+        }
+        for &((r, c), (last, right)) in &layout.merges {
+            sheet.include((last, right));
+            // Bara det övre vänstra hörnet kan lagra ett värde.
+            if c < right {
+                sheet.locked.push(((r, c + 1), (r, right)));
+            }
+            if r < last {
+                sheet.locked.push(((r + 1, c), (last, right)));
+            }
+        }
+        sheet.layout = layout;
+        sheet.rules = super::conditional::Rule::read(root, &styles.theme);
+        sheet.selected = sheet.layout.step((0, 0), 0, 0);
+        if let Some(id) = root.children().find(|n| n.has_tag_name("drawing")).and_then(|n| n.attribute((OFFICE, "id")))
+        {
+            super::charts::load(&mut zip, sheet, part, id);
+        }
+        if !editable
+            || doc.root_element().default_namespace() != Some(NS)
             || doc.root_element().children().any(|n| n.has_tag_name((NS, "sheetProtection")))
         {
             continue;
@@ -112,16 +149,6 @@ pub(super) fn map_parts(bytes: &[u8], sheets: &mut [Sheet]) -> Result<()> {
             if n.has_tag_name((NS, "f")) && n.attribute("t").is_some_and(|s| s != "normal") {
                 if let Some(area) = n.attribute("ref").or_else(|| n.parent()?.attribute("r")).and_then(bounds) {
                     sheet.locked.push(area);
-                }
-            } else if n.has_tag_name((NS, "mergeCell"))
-                && let Some(((r, c), (last, right))) = n.attribute("ref").and_then(bounds)
-            {
-                // Bara det övre vänstra hörnet kan lagra ett värde.
-                if c < right {
-                    sheet.locked.push(((r, c + 1), (r, right)));
-                }
-                if r < last {
-                    sheet.locked.push(((r + 1, c), (last, right)));
                 }
             }
         }

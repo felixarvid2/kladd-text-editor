@@ -367,8 +367,18 @@ skrivskyddade. Kladd kör inga makron.
 - **Spara** med `Ctrl+S` eller välj en annan `.xlsx` med `Ctrl+Shift+S`. Kladd utgår från originalfilen
   så att exempelvis bilder, diagram, övriga blad och cellformat följer med vid sparning.
 
-Vyn visar cellinnehåll i ett enkelt rutnät. Diagram, bilder och Excels visuella formatering visas
-inte. Skyddade blad, tabellrubriker, delade formler och matrisformler är skrivskyddade.
+I `.xlsx` och `.xlsm` visas inbäddade diagram på sin plats i rutnätet. Avmarkera *Diagram*
+ovanför bladet för att komma åt cellerna under dem. När du ändrar ett tal i ett direkt länkat
+cellområde uppdateras diagrammet. Diagram som bygger på formler kan behöva räknas om i Excel.
+
+Rutnätet visar bland annat färger, textstilar, kantlinjer, talformat, textjustering och
+radbrytning. Det följer också bladets rad- och kolumnmått, dolda rader och kolumner samt
+sammanslagna celler. Kladd visar färgskalor, datastaplar och villkorsstyrd formatering
+som bygger på jämförelser med fasta tal.
+Vissa diagramtyper och format kan saknas eller se annorlunda ut än i Excel. Bilder visas inte.
+I `.xls` och `.xlsb` visas bara cellinnehållet.
+
+Skyddade blad, tabellrubriker, delade formler och matrisformler är skrivskyddade.
 I en sammanslagen cell kan du bara ändra det övre vänstra hörnet. Lösenordskrypterade
 filer stöds inte. Gränsen är en miljon innehållsceller i de synliga bladen, 128 MiB celltext
 och för zip-baserade format 256 MiB uppackat.

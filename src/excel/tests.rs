@@ -172,3 +172,194 @@ fn excel_recovery_and_autosave() {
     found[0].discard();
     assert_eq!(std::fs::read_dir(ui.dir.path()).unwrap().count(), 1);
 }
+
+// Diagrammet saknar helt cachade serievärden. En absolut relation och två
+// relativa länkar testar att kalkylblad, ritning och diagram kopplas ihop.
+fn formatted_workbook() -> Vec<u8> {
+    let source = package::blank().unwrap();
+    let mut zip = ZipArchive::new(Cursor::new(source)).unwrap();
+    let mut out = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut put = |name: &str, data: &str| {
+        out.start_file(name, SimpleFileOptions::default()).unwrap();
+        out.write_all(data.as_bytes()).unwrap();
+    };
+    let ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let rels = |kind: &str, target: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rel" Type="{ns}/{kind}" Target="{target}"/></Relationships>"#
+        )
+    };
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).unwrap();
+        let mut xml = String::new();
+        f.read_to_string(&mut xml).unwrap();
+        match f.name(){
+            "xl/workbook.xml"=> {
+                xml=xml.replace(crate::i18n::t("Blad1"),"Mitt blad");
+            }
+            "xl/_rels/workbook.xml.rels"=>xml=xml.replace("</Relationships>",&format!(r#"<Relationship Id="s" Type="{ns}/styles" Target="/xl/styles.xml"/><Relationship Id="t" Type="{ns}/theme" Target="theme/theme1.xml"/></Relationships>"#)),
+            "xl/worksheets/sheet1.xml"=>xml=xml.replace("<sheetData/>",&format!(r#"
+                <cols><col min="1" max="2" width="16"/><col min="3" max="3" hidden="1"/></cols>
+                <sheetData>
+                <row r="1" ht="30"><c r="A1" s="1" t="inlineStr"><is><t>Intäkter</t></is></c></row>
+                <row r="2"><c r="A2" t="inlineStr"><is><t>Maj</t></is></c><c r="B2" s="2"><v>0.45</v></c></row>
+                <row r="3"><c r="A3" t="inlineStr"><is><t>Juni</t></is></c><c r="B3" s="2"><v>0.7</v></c></row>
+                <row r="4" hidden="1"/></sheetData>
+                <mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells>
+                <conditionalFormatting sqref="B2:B3"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>0.5</formula></cfRule></conditionalFormatting>
+                <drawing xmlns:r="{ns}" r:id="rel"/>"#)),
+            _=>()
+        }
+        put(f.name(), &xml);
+    }
+    put(
+        "xl/theme/theme1.xml",
+        r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="Test"><a:accent1><a:srgbClr val="124578"/></a:accent1></a:clrScheme></a:themeElements></a:theme>"#,
+    );
+    put(
+        "xl/styles.xml",
+        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+    <fonts count="2"><font/><font><b/><color rgb="FFFFFFFF"/><sz val="16"/></font></fonts>
+    <fills count="2"><fill/><fill><patternFill patternType="solid"><fgColor theme="4"/></patternFill></fill></fills>
+    <borders count="2"><border/><border><bottom style="medium"><color rgb="FFE44134"/></bottom></border></borders>
+    <cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="0" fontId="1" fillId="1" borderId="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="10"/></cellXfs>
+    <dxfs count="1"><dxf><fill><patternFill><bgColor rgb="FFDDFFCC"/></patternFill></fill></dxf></dxfs></styleSheet>"#,
+    );
+    put("xl/worksheets/_rels/sheet1.xml.rels", &rels("drawing", "../drawings/drawing2.xml"));
+    put("xl/drawings/_rels/drawing2.xml.rels", &rels("chart", "../charts/plot.xml"));
+    put(
+        "xl/drawings/drawing2.xml",
+        &format!(
+            r#"<x:wsDr xmlns:x="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:r="{ns}" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+        <x:twoCellAnchor><x:from><x:col>3</x:col><x:colOff>9525</x:colOff><x:row>1</x:row></x:from>
+        <x:to><x:col>9</x:col><x:row>14</x:row></x:to><x:graphicFrame><c:chart r:id="rel"/></x:graphicFrame></x:twoCellAnchor></x:wsDr>"#
+        ),
+    );
+    put(
+        "xl/charts/plot.xml",
+        r#"<chartSpace xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+        <chart><plotArea><barChart><barDir val="col"/><grouping val="clustered"/><ser><idx val="0"/><order val="0"/>
+        <cat><strRef><f>'Mitt blad'!$A$2:$A$3</f></strRef></cat><val><numRef><f>'Mitt blad'!$B$2:$B$3</f></numRef></val>
+        </ser></barChart></plotArea></chart></chartSpace>"#,
+    );
+    out.finish().unwrap().into_inner()
+}
+
+#[test]
+fn excel_formats_layout_and_protection() {
+    let bytes = formatted_workbook();
+    for ext in ["xlsx", "xlsm"] {
+        let mut book = Workbook::open(bytes.clone(), ext).unwrap();
+        let sheet = &book.sheets[0];
+        let f = book.styles.at(sheet, (0, 0), false);
+        assert!(f.bold && f.wrap);
+        assert_eq!(f.fill, Some(egui::Color32::from_rgb(0x12, 0x45, 0x78)));
+        assert_eq!(f.ink, Some(egui::Color32::WHITE));
+        assert_eq!(f.horizontal, Some(egui::Align::Center));
+        assert_eq!(f.borders[3].unwrap().width, 2.);
+        assert_eq!(sheet.layout.offset((1, 3)), egui::vec2(224., 40.));
+        assert_eq!(sheet.layout.step((0, 0), 0, 1), (0, 3));
+        assert_eq!(sheet.layout.step((2, 0), 1, 0), (4, 0));
+        assert_eq!(sheet.layout.merged((0, 1)).0, (0, 0));
+        assert_eq!(sheet.layout.cols.visible(100., 310., 10), vec![0, 1, 3, 4]);
+        let percent = book.styles.at(sheet, (1, 1), false);
+        assert_eq!(percent.text(sheet, (1, 1), false, false), "45,00%");
+        assert_eq!(sheet.input((1, 1)), "0.45");
+        assert_eq!(percent.fill, None);
+        assert!(book.styles.at(sheet, (2, 1), false).fill.is_some());
+        assert_eq!(sheet.charts.len(), 1);
+        assert_eq!(book.writable(), ext == "xlsx");
+        if ext == "xlsx" {
+            assert_eq!(book.bytes().unwrap(), bytes);
+            book.sheets[0].selected = (1, 1);
+            book.edit("0,8".into());
+            let reopened = Workbook::open(book.bytes().unwrap(), "xlsx").unwrap();
+            let sheet = &reopened.sheets[0];
+            let f = reopened.styles.at(sheet, (1, 1), false);
+            assert!(f.fill.is_some());
+            assert_eq!(f.text(sheet, (1, 1), false, false), "80,00%");
+            assert_eq!(sheet.charts.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn excel_chart_tracks_cell_edits() {
+    let mut book = Workbook::open(formatted_workbook(), "xlsx").unwrap();
+    let chart = &book.sheets[0].charts[0];
+    assert_eq!(chart.rect.min, egui::pos2(225., 40.));
+    assert_eq!(chart.rect.size(), egui::vec2(383., 240.));
+    let render = |book: &Workbook| {
+        let scene = book.sheets[0].charts[0].scene(&book.sheets, &book.styles).unwrap();
+        let pixels = crate::pptx::raster::render(&scene, 383, 240).unwrap();
+        assert!(pixels.data().chunks_exact(4).filter(|p| p[..3] == [0x12, 0x45, 0x78]).count() > 100);
+        pixels.data().to_vec()
+    };
+    let before = render(&book);
+    book.sheets[0].selected = (1, 1);
+    book.edit("0,14".into());
+    assert_ne!(before, render(&book));
+    book.undo(false);
+    assert_eq!(before, render(&book));
+}
+
+#[test]
+fn excel_grid_paints_and_toggles_chart() {
+    let mut ui = crate::app::ui_tests::Ui::new();
+    let file = ui.dir.write("Diagramtest.xlsx", formatted_workbook());
+    ui.open(&file);
+    let chart_visible = |ui: &crate::app::ui_tests::Ui| {
+        ui.h.output()
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape,egui::Shape::Mesh(mesh) if mesh.calc_bounds().size()==egui::vec2(383.,240.)))
+    };
+    assert!(chart_visible(&ui));
+    assert!(
+        ui.h.output().shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(txt) if txt.galley.text()=="45,00%"))
+    );
+    ui.click("Diagram");
+    assert!(!chart_visible(&ui));
+    assert!(!ui.app().docs[0].dirty);
+}
+
+#[test]
+fn excel_color_scale_and_data_bar_follow_edits() {
+    let mut book = Workbook::open(formatted_workbook(), "xlsx").unwrap();
+    let xml = roxmltree::Document::parse(
+        r#"<worksheet>
+       <conditionalFormatting sqref="B2:B1048576"><cfRule type="colorScale">
+         <colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/>
+         <color rgb="FFFF0000"/><color rgb="FFFFFF00"/><color rgb="FF00FF00"/></colorScale>
+       </cfRule></conditionalFormatting>
+       <conditionalFormatting sqref="C2:C100"><cfRule type="dataBar">
+         <dataBar><cfvo type="min"/><cfvo type="max"/><color theme="4"/></dataBar>
+       </cfRule></conditionalFormatting></worksheet>"#,
+    )
+    .unwrap();
+    book.sheets[0].rules = conditional::Rule::read(xml.root_element(), &book.styles.theme);
+    let at = |book: &Workbook, p| book.styles.at(&book.sheets[0], p, book.revision != 0);
+    assert_eq!(at(&book, (1, 1)).fill, Some(egui::Color32::RED));
+    assert_eq!(at(&book, (2, 1)).fill, Some(egui::Color32::GREEN));
+    book.sheets[0].selected = (3, 1);
+    book.edit("1".into());
+    assert_eq!(at(&book, (2, 1)).fill, Some(egui::Color32::YELLOW));
+    book.undo(false);
+    assert_eq!(at(&book, (2, 1)).fill, Some(egui::Color32::GREEN));
+    book.sheets[0].selected = (1, 2);
+    book.edit("10".into());
+    assert_eq!(at(&book, (1, 2)).bar.unwrap().1, 1.);
+    book.sheets[0].selected = (2, 2);
+    book.edit("40".into());
+    assert_eq!(at(&book, (1, 2)).bar.unwrap().1, 0.25);
+}
+
+#[test]
+fn excel_number_separators_and_date_systems() {
+    use crate::pptx::chart_fmt::format_cell;
+    let code = r#"#,##0.00 "kr.""#;
+    assert_eq!(format_cell(1234.5, code, true, false), "1\u{a0}234,50 kr.");
+    assert_eq!(format_cell(1234.5, code, false, false), "1,234.50 kr.");
+    assert_eq!(format_cell(0., "yyyy.mm.dd", true, true), "1904.01.01");
+    assert_eq!(format_cell(1462., "yyyy.mm.dd", false, false), "1904.01.01");
+}

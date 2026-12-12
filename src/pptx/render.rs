@@ -72,6 +72,26 @@ struct GroupFill<'a> {
     owner: Owner,
 }
 
+/// Ett fristående DrawingML-diagram (t.ex. från ett kalkylblad), med mått i punkter.
+/// Samma layout, text och ritning som i en presentation, utan bildmall eller bakgrund.
+pub(crate) fn chart_scene(root: &Node, theme: &super::model::Theme, w: f32, h: f32) -> Option<Scene> {
+    let chart = super::chart_model::parse(root)?;
+    let deck = Deck::default();
+    let mut sheets = Sheets::new(&deck, None, None, None);
+    sheets.theme = theme;
+    sheets.colors.scheme.clone_from(&theme.colors);
+    let mut b = Builder {
+        sheets, scene: Scene::new(w, h), slide_no: 1, group_fill: Vec::new(),
+        rels_override: None, bg_paint: None, mark_shapes: false,
+    };
+    let frame = Frame {
+        t: Affine::IDENTITY, parent: Affine::IDENTITY, x: 0.0, y: 0.0,
+        w, h, rot: 0.0, flip_h: false, flip_v: false,
+    };
+    b.scene.items = super::chart_draw::draw(&b, &chart, &frame, Owner::Slide);
+    Some(b.scene)
+}
+
 /// Bygger visningslistan för bild `idx`.
 pub fn slide_scene(deck: &Deck, idx: usize) -> Scene {
     let (w, h) = deck.size_pt();
