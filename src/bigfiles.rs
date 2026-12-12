@@ -67,7 +67,7 @@ pub struct State {
 /// Filändelser som aldrig läses i den virtualiserade textvyn.
 fn is_container(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(ext.as_str(), "docx" | "dotx" | "doc" | "odt" | "pdf" | "epub" | "ppt") || crate::pptx::is_ext(&ext)
+    matches!(ext.as_str(), "docx" | "dotx" | "doc" | "odt" | "pdf" | "epub" | "ppt") || crate::pptx::is_ext(&ext) || crate::excel::EXTENSIONS.contains(&ext.as_str())
 }
 
 /// Word- och OpenDocument-filer över så här många byte (packade) läses i en bakgrundstråd: att packa upp
@@ -82,13 +82,13 @@ pub const WORD_BACKGROUND_UNPACKED_BYTES: u64 = 1_000_000;
 fn unpacked_len(path: &Path) -> u64 {
     let Ok(f) = std::fs::File::open(path) else { return 0 };
     let Ok(mut zip) = zip::ZipArchive::new(std::io::BufReader::new(f)) else { return 0 };
-    (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|e| e.size())).sum()
+    (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|e| e.size())).fold(0, u64::saturating_add)
 }
 
 /// Är det ett dokument som `Document::load` gör om till Markdown (`.docx`, `.dotx`, `.odt`) eller en bok (`.epub`)?
 fn is_word_file(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(ext.as_str(), "docx" | "dotx" | "odt" | "epub") || crate::pptx::is_ext(&ext)
+    matches!(ext.as_str(), "docx" | "dotx" | "odt" | "epub") || crate::pptx::is_ext(&ext) || crate::excel::EXTENSIONS.contains(&ext.as_str())
 }
 
 /// Ska filen läsas in i en bakgrundstråd?

@@ -372,7 +372,7 @@ fn kind_of(e: &Entry) -> Kind {
         | "rb" | "php" | "lua" | "sql" | "sh" | "bash" | "zsh" | "html" | "htm" | "css" | "scss" => Kind::Code,
         "md" | "markdown" => Kind::Markdown,
         "txt" | "log" | "rst" | "org" | "tex" | "srt" => Kind::Text,
-        "json" | "toml" | "yaml" | "yml" | "xml" | "ini" | "conf" | "cfg" | "env" | "csv" | "tsv" | "lock" => Kind::Data,
+        "json" | "toml" | "yaml" | "yml" | "xml" | "ini" | "conf" | "cfg" | "env" | "csv" | "tsv" | "xlsx" | "xlsm" | "xlsb" | "xls" | "lock" => Kind::Data,
         "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg" | "ico" => Kind::Image,
         "docx" | "odt" | "pdf" | "dotx" | "docm" | "ott" => Kind::Document,
         _ => Kind::Other,

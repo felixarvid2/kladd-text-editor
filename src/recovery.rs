@@ -53,6 +53,8 @@ pub struct Snapshot {
     /// En presentation: hela .pptx-filen ligger bredvid som `<pid>-<flik>.pptx` (texten är tom).
     #[serde(default)]
     pub pptx: bool,
+    #[serde(default)]
+    pub excel: bool,
     /// Sekunder sedan 1970.
     pub saved_at: u64,
     pub images: Vec<ImageRef>,
@@ -90,6 +92,7 @@ impl Snapshot {
             pdf: doc.pdf,
             word_view: doc.word_view,
             pptx: doc.pptx.is_some(),
+            excel: doc.excel.is_some(),
             saved_at,
             images,
         };
@@ -98,6 +101,7 @@ impl Snapshot {
 }
 
 fn content_hash(doc: &Document) -> u64 {
+    if let Some(book) = &doc.excel { return book.revision(); }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     crate::doc::hash_text(&doc.text).hash(&mut h);
     (doc.encoding as u8).hash(&mut h);
@@ -141,14 +145,16 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     result
 }
 
-fn write_snapshot(dir: &Path, snap: &Snapshot, images: &[Vec<u8>], deck: Option<&[u8]>) -> std::io::Result<()> {
+fn write_snapshot(dir: &Path, snap: &Snapshot, images: &[Vec<u8>], package: Option<&[u8]>) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let json = json_path(dir, snap.pid, snap.id);
-    // Presentationen först: json-filen är det som visar att en säkerhetskopia finns, och den skrivs sist.
-    match deck {
+    // Hela filen först. JSON-filen visar att en säkerhetskopia finns och skrivs sist.
+    match package {
+        Some(bytes) if snap.excel => write_atomic(&json.with_extension("xlsx"), bytes)?,
         Some(bytes) => write_atomic(&deck_path(&json), bytes)?,
         None => {
             let _ = std::fs::remove_file(deck_path(&json));
+            let _ = std::fs::remove_file(json.with_extension("xlsx"));
         }
     }
     let side = side_dir(&json);
@@ -175,11 +181,12 @@ fn write_snapshot(dir: &Path, snap: &Snapshot, images: &[Vec<u8>], deck: Option<
 fn delete_files(json: &Path) {
     let _ = std::fs::remove_file(json);
     let _ = std::fs::remove_file(deck_path(json));
+    let _ = std::fs::remove_file(json.with_extension("xlsx"));
     let _ = std::fs::remove_dir_all(side_dir(json));
 }
 
 enum Job {
-    /// Ögonblicksbild, bilder, presentation och hashen för det som skrivs.
+    /// Ögonblicksbild, bilder, Office-fil och hashen för det som skrivs.
     Write(Box<Snapshot>, Vec<Vec<u8>>, Option<Vec<u8>>, u64),
     Delete(u64),
 }
@@ -222,8 +229,8 @@ impl Recovery {
             std::thread::spawn(move || {
                 while let Ok(job) = rx.recv() {
                     match job {
-                        Job::Write(snap, images, deck, hash) => {
-                            let result = write_snapshot(&dir, &snap, &images, deck.as_deref());
+                        Job::Write(snap, images, package, hash) => {
+                            let result = write_snapshot(&dir, &snap, &images, package.as_deref());
                             // Beskedet först, sedan `busy`: ser UI-tråden `busy == 0` ligger beskedet redan i kön.
                             let _ = done_tx.send((snap.id, hash, result));
                             busy.fetch_sub(1, Ordering::SeqCst);
@@ -304,17 +311,16 @@ impl Recovery {
             }
             // Ett pågående jobb för samma innehåll väntar vi in (`busy` hindrar det ändå); ett misslyckat skrivs om.
             let (snap, images) = Snapshot::from_doc(doc, self.pid, saved_at);
-            let deck = match &doc.pptx {
-                Some(tab) => match tab.recovery_bytes() {
-                    Ok(b) => Some(b),
-                    // Går presentationen inte att skriva nu försöker nästa varv igen.
-                    Err(_) => continue,
-                },
-                None => None,
+            let package = match (&doc.pptx, &doc.excel) {
+                (Some(tab), _) => Some(tab.recovery_bytes()),
+                (_, Some(book)) => Some(book.bytes()),
+                _ => None,
             };
+            // Om filen inte går att skriva försöker nästa varv igen.
+            let Ok(package) = package.transpose() else { continue };
             self.busy.fetch_add(1, Ordering::SeqCst);
             if let Some(tx) = &self.tx {
-                if tx.send(Job::Write(Box::new(snap), images, deck, hash)).is_err() {
+                if tx.send(Job::Write(Box::new(snap), images, package, hash)).is_err() {
                     self.busy.fetch_sub(1, Ordering::SeqCst);
                     continue;
                 }
@@ -450,6 +456,18 @@ impl Found {
     /// så att det förlustfria paketet och bilderna finns kvar; därefter ersätts texten.
     pub fn into_document(&self, id: u64, untitled_index: usize) -> Document {
         let s = &self.snap;
+        if s.excel {
+            let mut doc = Document::new_untitled(id, untitled_index);
+            if let Ok(bytes) = std::fs::read(self.json.with_extension("xlsx"))
+                && let Ok(mut book) = crate::excel::Workbook::open(bytes, "xlsx")
+            {
+                book.mark_recovered();
+                doc.path = s.path.clone();
+                doc.excel = Some(Box::new(book));
+                doc.dirty = true;
+            }
+            return doc;
+        }
         if s.pptx {
             if let Some(doc) = self.pptx_document(id) {
                 return doc;

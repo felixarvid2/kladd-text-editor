@@ -58,6 +58,7 @@ pub struct Document {
     pub epub: Option<Box<crate::epub::view::EpubTab>>,
     /// En PowerPoint-presentation som visas i presentationsvyn (ingen text, aldrig ändrad).
     pub pptx: Option<Box<crate::pptx::view::PptxTab>>,
+    pub excel: Option<Box<crate::excel::Workbook>>,
     /// Meddelande att visa när filen har öppnats (t.ex. vad som inte kommer med).
     pub open_note: Option<String>,
     /// Innehåll i ett öppnat Word-dokument som Kladd inte kan spara tillbaka.
@@ -75,7 +76,7 @@ pub struct Document {
 
 /// Filtyper som visas i öppna/spara-dialogerna.
 pub const TEXT_EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "docx", "odt", "pdf", "epub", "pptx", "ppsx", "potx", "pptm", "rs", "py", "js", "mjs", "ts", "tsx", "jsx", "json", "toml", "yaml",
+    "txt", "md", "markdown", "docx", "odt", "pdf", "epub", "pptx", "ppsx", "potx", "pptm", "xlsx", "xlsm", "xlsb", "xls", "rs", "py", "js", "mjs", "ts", "tsx", "jsx", "json", "toml", "yaml",
     "yml", "html", "htm", "css", "scss", "xml", "svg", "sh", "bash", "zsh", "c", "h", "cpp",
     "hpp", "cc", "java", "kt", "go", "rb", "php", "lua", "sql", "ini", "conf", "cfg", "env",
     "csv", "tsv", "log", "tex", "rst", "org", "srt", "desktop", "service",
@@ -238,6 +239,7 @@ impl Document {
             pdfv: None,
             epub: None,
             pptx: None,
+            excel: None,
             open_note: None,
             docx_dropped: Vec::new(),
             images: Vec::new(),
@@ -334,6 +336,7 @@ impl Document {
             pdfv: None,
             epub: None,
             pptx: None,
+            excel: None,
             open_note,
             docx_dropped: loaded.dropped,
             images: loaded.images,
@@ -415,6 +418,7 @@ impl Document {
             pdfv: None,
             epub: None,
             pptx: None,
+            excel: None,
             open_note: (!loaded.dropped.is_empty()).then(|| {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 crate::tf!("{name} innehåller {lost} som inte visas i Kladd", name = name, lost = join_sv(&loaded.dropped))
@@ -429,6 +433,12 @@ impl Document {
 
     fn load_bytes(id: u64, path: &Path, bytes: Vec<u8>, ext: &str) -> Result<Self, String> {
         let ext = ext.to_owned();
+        if crate::excel::EXTENSIONS.contains(&ext.as_str()) {
+            let mut doc = Self::new_untitled(id, 0);
+            doc.excel = Some(Box::new(crate::excel::Workbook::open(bytes, &ext)?));
+            doc.path = Some(path.to_path_buf());
+            return Ok(doc);
+        }
         // En PowerPoint-presentation öppnas i presentationsvyn.
         if crate::pptx::is_ext(&ext) {
             let deck = crate::pptx::Deck::open(&bytes)?;
@@ -485,6 +495,7 @@ impl Document {
             pdfv: None,
             epub: None,
             pptx: None,
+            excel: None,
             open_note: None,
             docx_dropped: Vec::new(),
             images: Vec::new(),
@@ -496,6 +507,20 @@ impl Document {
 
     /// Sparar dokumentet. Returnerar varningar (t.ex. bilder som inte hittades).
     pub fn save_to(&mut self, path: &Path) -> Result<Vec<String>, String> {
+        if let Some(book) = self.excel.as_mut() {
+            if ext_of(path) != "xlsx" {
+                return Err(crate::i18n::t("Spara arbetsboken som .xlsx.").into());
+            }
+            let bytes = book.bytes()?;
+            write_atomic(path, &bytes).map_err(|e| describe_io_error(&e, path))?;
+            book.mark_saved();
+            self.path = Some(path.canonicalize().unwrap_or_else(|_| path.to_owned()));
+            self.dirty = false;
+            return Ok(Vec::new());
+        }
+        if crate::excel::EXTENSIONS.contains(&ext_of(path).as_str()) {
+            return Err(crate::i18n::t("Använd Ny arbetsbok för att skapa en Excel-fil.").into());
+        }
         // En presentation sparas som .pptx/.ppsx/.potx: bara ändrade delar skrivs om.
         let from_ext = self.extension();
         if let Some(tab) = self.pptx.as_deref_mut() {
@@ -619,6 +644,11 @@ impl Document {
 
     /// Ska anropas när texten har ändrats i editorn.
     pub fn on_edited(&mut self) {
+        if let Some(book) = &self.excel {
+            self.text.clear();
+            self.dirty = book.dirty();
+            return;
+        }
         // Presentationsfliken har ingen text; den är ändrad bara när presentationen är det.
         if let Some(tab) = self.pptx.as_deref() {
             self.text.clear();
@@ -672,6 +702,9 @@ impl Document {
     }
 
     pub fn language(&self) -> String {
+        if self.excel.is_some() {
+            return "Excel".into();
+        }
         if self.docx {
             return if is_odt_ext(&self.extension()) { "OpenDocument" } else { "Word" }.to_owned();
         }

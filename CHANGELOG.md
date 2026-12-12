@@ -4,6 +4,9 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+- **Excel** – skapa, öppna och redigera `.xlsx` med bladflikar, sökning och ett formelfält.
+  Excel räknar om formlerna. `.xls`, `.xlsb` och `.xlsm` öppnas för läsning.
+
 ## [2.21.1] – 2026-12-10
 
 ### Nytt

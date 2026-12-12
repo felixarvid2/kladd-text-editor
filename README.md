@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>En lugn och snygg texteditor för Linux, Windows och macOS.</strong><br>
-  För anteckningar, Markdown, Word-dokument, PDF och kod.
+  För anteckningar, Markdown, Word-dokument, Excel, PDF och kod.
 </p>
 
 <p align="center">
@@ -34,6 +34,8 @@ svenska och engelska. Allt beskrivs i [handboken](docs/handbok.md).
 | OpenDocument-text (LibreOffice) | `.odt` | ✓ | ✓ | Dokumentläge med sidor |
 | OpenDocument-mall | `.ott` | ✓ | som `.odt` | Dokumentläge |
 | PDF | `.pdf` | ✓ | ✓ | PDF-visare; *Redigera* gör om den till ett dokument |
+| Excel | `.xlsx` | ✓ | ✓ | [Arbetsbok med bladflikar och cellredigering](docs/handbok.md#excel). Excel räknar om formlerna. |
+| Övriga Excel-format | `.xls`, `.xlsb`, `.xlsm` | ✓ | | Skrivskyddad arbetsbok |
 | CSV och TSV | `.csv`, `.tsv` | ✓ | ✓ | Tabellvy |
 | Kod och konfiguration | `.rs`, `.py`, `.js`, `.ts`, `.go`, `.c`, `.cpp`, `.java`, `.html`, `.css`, `.json`, `.toml`, `.yaml`, `.xml`, `.sh`, `.sql` m.fl. | ✓ | ✓ | Textredigerare med färgning |
 | Webbsida | `.html` | | export | Från Markdown och dokument |

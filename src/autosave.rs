@@ -145,9 +145,10 @@ pub enum Step {
     Notice(String),
 }
 
-fn hash(text: &str) -> u64 {
+fn hash(doc: &Document) -> u64 {
+    if let Some(book) = &doc.excel { return book.revision(); }
     // Samma som förut för vanliga texter; stora texter får en snabb hash (`doc::hash_text`).
-    crate::doc::hash_text(text)
+    crate::doc::hash_text(&doc.text)
 }
 
 impl Autosave {
@@ -185,8 +186,8 @@ impl Autosave {
     }
 
     /// Kom ihåg att sparningen av den här texten misslyckades: nytt försök först när texten ändras.
-    pub fn mark_failed(&mut self, doc_id: u64, text: &str) {
-        self.failed.insert(doc_id, hash(text));
+    pub fn mark_failed(&mut self, doc: &Document) {
+        self.failed.insert(doc.id, hash(doc));
     }
 
     pub fn forget(&mut self, doc_id: u64) {
@@ -231,7 +232,7 @@ impl Autosave {
                 let h = match self.big_hash.get(&doc.id) {
                     Some(&(at, h)) if doc.text.len() >= crate::bigtext::BIG_BYTES && now - at < 0.5 => h,
                     _ => {
-                        let h = hash(&doc.text);
+                        let h = hash(doc);
                         self.big_hash.insert(doc.id, (now, h));
                         h
                     }
@@ -250,7 +251,7 @@ impl Autosave {
         ids.sort_unstable();
         ids.dedup();
         ids.retain(|id| {
-            let text = docs.iter().find(|d| d.id == *id).map(|d| hash(&d.text));
+            let text = docs.iter().find(|d| d.id == *id).map(hash);
             self.failed.get(id).is_none_or(|h| Some(*h) != text)
         });
         let mut steps = Vec::new();

@@ -346,7 +346,7 @@ pub struct KladdApp {
 /// Gränssnittstester som kör hela appen utan fönster (se `docs/dev/gransnittstester.md`).
 #[cfg(test)]
 #[path = "ui_tests/mod.rs"]
-mod ui_tests;
+pub(crate) mod ui_tests;
 /// Prestandaprov för CI (instruktionsräkning, se `perf/README.md`).
 #[cfg(test)]
 #[path = "perfci.rs"]
@@ -533,6 +533,20 @@ impl KladdApp {
 
     // ---------------------------------------------------------------- dokument
 
+    fn excel_mode(&self) -> bool {
+        self.docs.get(self.active).is_some_and(|d| d.excel.is_some())
+    }
+
+    fn new_workbook(&mut self, ctx: &egui::Context) {
+        match crate::excel::Workbook::blank() {
+            Ok(book) => {
+                self.new_tab();
+                self.docs[self.active].excel = Some(Box::new(book));
+            }
+            Err(e) => self.notify(ctx, e, true),
+        }
+    }
+
     fn new_tab(&mut self) {
         self.untitled_counter += 1;
         let doc = Document::new_untitled(self.next_id, self.untitled_counter);
@@ -709,7 +723,7 @@ impl KladdApp {
         let replace = self
             .docs
             .get(self.active)
-            .is_some_and(|d| d.path.is_none() && !d.dirty && d.text.is_empty());
+            .is_some_and(|d| d.path.is_none() && !d.dirty && d.text.is_empty() && d.excel.is_none());
         if replace {
             let old = self.docs[self.active].id;
             self.hl.forget(old);
@@ -814,6 +828,7 @@ impl KladdApp {
                 .add_filter(t("Äldre dokument"), crate::legacy::EXTENSIONS)
                 .add_filter("PDF", &["pdf"])
                 .add_filter(t("E-bok (.epub)"), &["epub"])
+                .add_filter("Excel", crate::excel::EXTENSIONS)
                 .add_filter(t("PowerPoint (.pptx)"), crate::pptx::EXTENSIONS);
             if let Some(dir) = dir {
                 dlg = dlg.set_directory(dir);
@@ -830,6 +845,10 @@ impl KladdApp {
             return;
         }
         let Some(doc) = self.docs.get(idx) else { return };
+        if doc.excel.as_ref().is_some_and(|book| !book.writable()) {
+            self.notify(ctx, t("Arbetsboken är skrivskyddad."), false);
+            return;
+        }
         if doc.epub.is_some() {
             self.notify(ctx, t("Boken sparas inte. Använd Redigera en kopia för att ändra texten."), false);
             return;
@@ -842,7 +861,10 @@ impl KladdApp {
         self.dialog = Some(rx);
         let ctx = ctx.clone();
         let doc_id = doc.id;
-        let name = if doc.needs_save_as() {
+        let excel = doc.excel.is_some();
+        let name = if excel && doc.path.is_none() {
+            format!("{}.xlsx", doc.title())
+        } else if doc.needs_save_as() {
             let stem = doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
             let ext = if doc.extension() == "ott" { "odt" } else { "docx" };
             format!("{}.{ext}", stem.unwrap_or_else(|| doc.title()))
@@ -860,17 +882,19 @@ impl KladdApp {
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .or_else(|| self.start_dir());
         std::thread::spawn(move || {
-            let mut dlg = rfd::FileDialog::new()
-                .set_title(t("Spara som"))
-                .set_file_name(name)
-                .add_filter(t("Alla filer"), &["*"])
-                .add_filter("Text", &["txt"])
-                .add_filter("Markdown", &["md"])
-                .add_filter(t("Word-dokument"), &["docx"])
-                .add_filter(t("OpenDocument-text (.odt)"), &["odt"])
-                .add_filter("PDF", &["pdf"])
-                .add_filter(t("Webbsida (.html)"), &["html"])
-                .add_filter(t("E-bok (.epub)"), &["epub"]);
+            let dlg = rfd::FileDialog::new().set_title(t("Spara som")).set_file_name(name);
+            let mut dlg = if excel {
+                dlg.add_filter("Excel (.xlsx)", &["xlsx"])
+            } else {
+                dlg.add_filter(t("Alla filer"), &["*"])
+                    .add_filter("Text", &["txt"])
+                    .add_filter("Markdown", &["md"])
+                    .add_filter(t("Word-dokument"), &["docx"])
+                    .add_filter(t("OpenDocument-text (.odt)"), &["odt"])
+                    .add_filter("PDF", &["pdf"])
+                    .add_filter(t("Webbsida (.html)"), &["html"])
+                    .add_filter(t("E-bok (.epub)"), &["epub"])
+            };
             if let Some(dir) = dir {
                 dlg = dlg.set_directory(dir);
             }
@@ -885,7 +909,7 @@ impl KladdApp {
             self.pptx_insert_picture(ctx);
             return;
         }
-        if self.dialog.is_some() || self.docs.is_empty() || self.pdf_mode() || self.epub_mode() || self.pptx_mode() {
+        if self.dialog.is_some() || self.docs.is_empty() || self.pdf_mode() || self.epub_mode() || self.pptx_mode() || self.excel_mode() {
             return;
         }
         let doc_id = self.docs[self.active].id;
@@ -956,6 +980,10 @@ impl KladdApp {
             self.pdf_save(ctx, idx, then_close, exit);
             return;
         }
+        if doc.excel.as_ref().is_some_and(|book| !book.writable()) {
+            self.notify(ctx, t("Arbetsboken är skrivskyddad."), false);
+            return;
+        }
         if doc.epub.is_some() {
             self.notify(ctx, t("Boken sparas inte. Använd Redigera en kopia för att ändra texten."), false);
             return;
@@ -1006,7 +1034,7 @@ impl KladdApp {
                             }
                         }
                         Err(e) => {
-                            self.autosave.mark_failed(id, &self.docs[idx].text);
+                            self.autosave.mark_failed(&self.docs[idx]);
                             self.notify(ctx, tf!("Automatisk sparning misslyckades: {e}", e = e), true);
                         }
                     }
@@ -1168,6 +1196,10 @@ impl KladdApp {
         }
         if self.epub_mode() {
             self.epub_open_find();
+            return;
+        }
+        if let Some(book) = &mut self.docs[self.active].excel {
+            book.open_find();
             return;
         }
         if self.pptx_mode() {
@@ -1518,7 +1550,7 @@ impl KladdApp {
             }
             // En SVG-fil är också text (XML): den infogas bara i ett dokument med bilder, annars öppnas den.
             let svg_as_text = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) && !self.docs.get(self.active).is_some_and(|d| d.is_markdown());
-            if is_image_path(&p) && !svg_as_text && !self.docs.is_empty() && !self.pdf_mode() && !self.epub_mode() && !self.pptx_mode() {
+            if is_image_path(&p) && !svg_as_text && !self.docs.is_empty() && !self.pdf_mode() && !self.epub_mode() && !self.pptx_mode() && !self.excel_mode() {
                 self.insert_image(ctx, &p);
             } else {
                 self.open_path(ctx, &p);
@@ -1528,7 +1560,7 @@ impl KladdApp {
 
     /// Vim-läget är på och gäller den aktiva fliken (inte dokumentläget eller PDF).
     fn vim_active(&self) -> bool {
-        self.settings.vim && !self.docs.is_empty() && !self.pdf_mode() && !self.epub_mode() && !self.pptx_mode() && !self.word_mode()
+        self.settings.vim && !self.docs.is_empty() && !self.pdf_mode() && !self.epub_mode() && !self.pptx_mode() && !self.excel_mode() && !self.word_mode()
     }
 
     /// Vim-läget: tar tangenterna före resten och utför det Vim ber om.
@@ -1681,7 +1713,7 @@ impl KladdApp {
         if hit(Modifiers::NONE, Key::F6) && self.panes.is_split() {
             self.focus_pane(1 - self.panes.active);
         }
-        if hit(ctrl, Key::P) {
+        if hit(ctrl, Key::P) && !self.excel_mode() {
             self.open_print(ctx);
         }
         // Ctrl+Skift+O före Ctrl+O: `consume_shortcut` bryr sig inte om extra Skift.
@@ -1726,7 +1758,7 @@ impl KladdApp {
         if hit(ctrl, Key::F) {
             self.open_find(ctx, false);
         }
-        if hit(ctrl, Key::H) && !pdf {
+        if hit(ctrl, Key::H) && !pdf && !self.excel_mode() {
             self.open_find(ctx, true);
         }
         // EPUB-läsläget: bläddring, kapitel, sök och typografi; resten av genvägarna hör till redigeraren.
@@ -1756,7 +1788,7 @@ impl KladdApp {
         }
         if pdf {
             self.pdf_shortcuts(ctx);
-        } else if self.find.open {
+        } else if self.find.open && !self.excel_mode() {
             if hit(Modifiers::NONE, Key::Escape) {
                 self.close_find();
             }
@@ -1789,10 +1821,10 @@ impl KladdApp {
         if hit(ctrl, Key::Num0) {
             if word { self.settings.word_zoom = 1.0 } else { self.settings.font_size = DEFAULT_FONT_SIZE }
         }
-        if hit(Modifiers::ALT, Key::Z) {
+        if !self.excel_mode() && hit(Modifiers::ALT, Key::Z) {
             self.settings.wrap = !self.settings.wrap;
         }
-        if hit(ctrl_shift, Key::M) {
+        if !self.excel_mode() && hit(ctrl_shift, Key::M) {
             if !word { self.toggle_md_reading(); }
         }
         // Ctrl+Skift+L är "markera alla förekomster" i textläget; temat byts där med Ctrl+Skift+K.
@@ -2093,6 +2125,10 @@ impl KladdApp {
                         crate::pptx::view::status(ui, p, &font, tab);
                         return;
                     }
+                    if let Some(book) = self.docs.get(self.active).and_then(|d| d.excel.as_ref()) {
+                        ui.label(RichText::new(book.status()).font(font).color(p.muted));
+                        return;
+                    }
                     self.lsp_status(ui, p, &font);
                     let Some(doc) = self.docs.get_mut(self.active) else { return };
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2237,6 +2273,19 @@ impl KladdApp {
         }
         if self.word_mode() {
             self.word_page(ui, p);
+            return;
+        }
+        if self.excel_mode() {
+            let doc = &mut self.docs[self.active];
+            let focus = std::mem::take(&mut self.focus_editor);
+            CentralPanel::default().frame(Frame::NONE.fill(p.editor)).show(ui, |ui| {
+                self.editor_rect = ui.max_rect();
+                ui.push_id(("excel", doc.id, panes::salt()), |ui| {
+                    let book = doc.excel.as_mut().unwrap();
+                    book.show(ui, p, self.settings.font_size, focus);
+                    doc.dirty = book.dirty();
+                });
+            });
             return;
         }
         if self.csv_mode() {
@@ -2735,7 +2784,7 @@ impl KladdApp {
     }
 
     fn find_bar(&mut self, ctx: &egui::Context, p: &Palette) {
-        if !self.find.open || self.docs.is_empty() || self.pdf_mode() {
+        if !self.find.open || self.docs.is_empty() || self.pdf_mode() || self.excel_mode() {
             return;
         }
         let word = self.word_mode();
@@ -3163,12 +3212,19 @@ impl KladdApp {
             crate::recovery::Choice::Discard => prompt.items.iter().for_each(|(f, _)| f.discard()),
             crate::recovery::Choice::Restore => {
                 let mut restored = 0;
+                let mut excel_failed = false;
                 for (found, checked) in &prompt.items {
                     if !*checked {
                         continue;
                     }
                     self.untitled_counter += 1;
                     let doc = found.into_document(self.next_id, self.untitled_counter);
+                    if found.snap.excel && doc.excel.is_none() {
+                        // Behåll säkerhetskopian om arbetsboken inte kunde läsas.
+                        self.untitled_counter -= 1;
+                        excel_failed = true;
+                        continue;
+                    }
                     self.next_id += 1;
                     if doc.path.is_some() {
                         self.untitled_counter -= 1;
@@ -3181,6 +3237,10 @@ impl KladdApp {
                 self.focus_editor = true;
                 // Den återställda texten ska hamna i en ny säkerhetskopia utan att vänta.
                 self.recovery.write_soon();
+                if excel_failed {
+                    self.notify(ctx, t("Arbetsboken kunde inte återställas."), true);
+                    return;
+                }
                 self.notify(ctx, if restored == 1 { t("Återställde 1 osparad flik").to_owned() } else { tf!("Återställde {n} osparade flikar", n = restored) }, false);
             }
         }

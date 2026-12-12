@@ -13,6 +13,7 @@ mod bigtext;
 mod codehl;
 mod doc;
 mod epub;
+mod excel;
 mod docx;
 mod dragscroll;
 mod docx_notes;

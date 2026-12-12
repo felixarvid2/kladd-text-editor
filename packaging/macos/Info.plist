@@ -48,6 +48,32 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Excel</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.openxmlformats.spreadsheetml.sheet</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Excel (läsning)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.microsoft.excel.xls</string>
+				<string>com.microsoft.excel.xlsb</string>
+				<string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>OpenDocument-text</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>

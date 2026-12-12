@@ -54,7 +54,7 @@ chmod +x Kladd-*-x86_64.AppImage
 
 (Saknar systemet FUSE kan du köra `./Kladd-*-x86_64.AppImage --appimage-extract-and-run`.)
 
-**Windows** – kör `Kladd-<version>-windows-x64-setup.exe`. Installationen sker för din användare och kräver inte administratör (dialogen låter dig välja installation för alla). Du kan lägga till en genväg på skrivbordet och låta Kladd synas under *Öppna med* för `.docx`, `.odt`, `.md` och `.txt`. Vill du slippa installera finns även `Kladd-<version>-windows-x64.zip`: packa upp och kör `kladd.exe`. Programmet är inte signerat, så Windows SmartScreen varnar vid första starten: välj *Mer information* och sedan *Kör ändå*.
+**Windows** – kör `Kladd-<version>-windows-x64-setup.exe`. Installationen sker för din användare och kräver inte administratör (dialogen låter dig välja installation för alla). Du kan lägga till en genväg på skrivbordet och låta Kladd synas under *Öppna med* för Excel-filer, `.docx`, `.odt`, `.md` och `.txt`. Vill du slippa installera finns även `Kladd-<version>-windows-x64.zip`: packa upp och kör `kladd.exe`. Programmet är inte signerat, så Windows SmartScreen varnar vid första starten: välj *Mer information* och sedan *Kör ändå*.
 
 **macOS** (11 eller nyare, Apple Silicon och Intel) – öppna `Kladd-<version>-macos-universal.dmg` och dra Kladd till mappen Program. Programmet är inte notariserat, så första gången måste du högerklicka på Kladd och välja *Öppna* (och bekräfta). Alternativt tar du bort karantänmärkningen i Terminalen:
 
@@ -346,6 +346,32 @@ En `.epub` öppnas i ett läsläge för bara läsning, med ett gränssnitt som l
 | `Esc` | Stäng sök, notruta eller Om boken |
 
 Klick i marginalen utanför spalten går en skärm bakåt (vänster) eller framåt (höger).
+
+## Excel
+
+Välj *Arkiv → Ny arbetsbok* för att skapa en tom `.xlsx` med ett blad. Öppna en befintlig arbetsbok
+med `Ctrl+O` eller dra den till Kladd. Växla mellan synliga blad med flikarna bredvid sökrutan.
+Äldre Excel-filer (`.xls`), binära arbetsböcker (`.xlsb`) och makroarbetsböcker (`.xlsm`) öppnas
+skrivskyddade. Kladd kör inga makron.
+
+- **Navigera och sök** med piltangenterna och `Ctrl+F`. Sökningen gäller det valda bladet.
+  Tryck på *Nästa* för att gå till nästa träff.
+- **Redigera** genom att markera en cell och skriva ett nytt värde. Dubbelklicka eller tryck på
+  `F2` för att ändra innehållet i formelfältet. `Enter` går till raden under. I rutnätet tömmer
+  `Delete` cellen och `Ctrl+Z` respektive `Ctrl+Y` ångrar och gör om ändringar.
+- **Skriv tal** med decimalpunkt eller decimalkomma. `TRUE` och `FALSE` ger logiska värden.
+  Börja med en apostrof för att tvinga text, exempelvis `'=A1`.
+- **Formler** i `.xlsx` skrivs med Excel-filens syntax, exempelvis `=SUM(A1:A5)`.
+  Kladd visar sparade resultat när de finns. Efter en ändring visas formlerna tills Excel har
+  räknat om och sparat filen. Kladd har ingen egen motor för att beräkna eller validera formler.
+- **Spara** med `Ctrl+S` eller välj en annan `.xlsx` med `Ctrl+Shift+S`. Kladd utgår från originalfilen
+  så att exempelvis bilder, diagram, övriga blad och cellformat följer med vid sparning.
+
+Vyn visar cellinnehåll i ett enkelt rutnät. Diagram, bilder och Excels visuella formatering visas
+inte. Skyddade blad, tabellrubriker, delade formler och matrisformler är skrivskyddade.
+I en sammanslagen cell kan du bara ändra det övre vänstra hörnet. Lösenordskrypterade
+filer stöds inte. Gränsen är en miljon innehållsceller i de synliga bladen, 128 MiB celltext
+och för zip-baserade format 256 MiB uppackat.
 
 ## PowerPoint
 

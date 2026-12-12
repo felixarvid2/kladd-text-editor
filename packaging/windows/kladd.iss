@@ -67,6 +67,7 @@ english.ProgIdName=Kladd document
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "assoc"; Description: "{cm:AssocTask}"; Flags: unchecked
 Name: "assoc\docx"; Description: "{cm:AssocDocx}"; Flags: unchecked
+Name: "assoc\excel"; Description: "Excel (.xlsx, .xls, .xlsb, .xlsm)"; Flags: unchecked
 Name: "assoc\odt"; Description: "{cm:AssocOdt}"; Flags: unchecked
 Name: "assoc\md"; Description: "{cm:AssocMd}"; Flags: unchecked
 Name: "assoc\txt"; Description: "{cm:AssocTxt}"; Flags: unchecked
@@ -96,6 +97,10 @@ Root: HKA; Subkey: "Software\Classes\Kladd.Document\DefaultIcon"; ValueType: str
 Root: HKA; Subkey: "Software\Classes\Kladd.Document\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assoc
 ; Lägg bara till Kladd bland "Öppna med"-förslagen; standardprogrammet rörs inte.
 Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\docx
+Root: HKA; Subkey: "Software\Classes\.xlsx\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\excel
+Root: HKA; Subkey: "Software\Classes\.xls\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\excel
+Root: HKA; Subkey: "Software\Classes\.xlsb\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\excel
+Root: HKA; Subkey: "Software\Classes\.xlsm\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\excel
 Root: HKA; Subkey: "Software\Classes\.odt\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\odt
 Root: HKA; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\md
 Root: HKA; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\txt
