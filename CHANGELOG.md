@@ -4,11 +4,18 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
-- **Excel** – skapa, öppna och redigera `.xlsx` med bladflikar, sökning och ett formelfält.
-  Excel räknar om formlerna. `.xls`, `.xlsb` och `.xlsm` öppnas för läsning.
-  I `.xlsx` och `.xlsm` visar rutnätet även inbäddade diagram, färger, textstilar, kantlinjer,
-  talformat, sammanslagna celler och vissa villkorsstyrda format. Dölj diagram med *Diagram*
-  i verktygsraden för att komma åt cellerna under dem.
+## [2.22.0] – 2026-12-12
+
+### Nytt
+
+- **Excel i Kladd.** Skapa, öppna och redigera `.xlsx` med bladflikar, sökning och ett formelfält.
+  Kladd visar sparade formelresultat. Excel räknar om formlerna. Du kan också öppna `.xls`,
+  `.xlsb` och `.xlsm` för läsning.
+- **Diagram direkt i rutnätet.** I `.xlsx` och `.xlsm` visas inbäddade diagram på sin plats i bladet.
+  När du ändrar ett tal i ett direkt länkat cellområde uppdateras diagrammet. Avmarkera *Diagram*
+  i verktygsraden för att komma åt cellerna under det.
+- **Cellformatering.** Rutnätet i `.xlsx` och `.xlsm` visar bland annat färger, textstilar,
+  kantlinjer, talformat, sammanslagna celler, färgskalor och datastaplar.
 
 ## [2.21.1] – 2026-12-10
 
