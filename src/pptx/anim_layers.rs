@@ -51,8 +51,8 @@ impl LayerItems {
     }
 }
 
+#[cfg(test)]
 /// Delar bilden i lager. Utan mål blir det ett enda fast lager med allt.
-#[allow(dead_code)]
 pub fn split(scene: &Scene, targets: &[Target]) -> Vec<LayerItems> {
     split_units(scene, targets, &[])
 }

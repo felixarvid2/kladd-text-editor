@@ -17,7 +17,6 @@
 //! men något kraftigare streck. Liberation och Gelasio buntas inte: Windows och macOS har de
 //! riktiga typsnitten, och Linux har nästan alltid Liberation. Saknas de används systemets
 //! generiska serif/mono.
-#![allow(dead_code)]
 
 /// Typsnitt som följer med i binären.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

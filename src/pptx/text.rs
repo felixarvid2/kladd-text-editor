@@ -295,11 +295,8 @@ struct Line {
     avail: f32,
     width: f32,
     /// Uppstapel och största teckenstorlek (för senare bruk, t.ex. `fontAlgn`).
-    #[allow(dead_code)]
     ascent: f32,
     descent: f32,
-    #[allow(dead_code)]
-    size: f32,
     single: f32,
     hard_end: bool,
     first: bool,
@@ -762,7 +759,6 @@ fn layout_impl(frame: &Frame, w: f32, h: f32, book: &FontBook, mut carets: Optio
                 asc = a;
                 desc = d;
                 single = sg;
-                size = p.end_style.size;
             }
             if let Some((bseg, _, _)) = bullet.as_ref().filter(|_| first) {
                 let (a, d, sg) = face_metrics(&bseg.face, bseg.style.size);
@@ -770,7 +766,7 @@ fn layout_impl(frame: &Frame, w: f32, h: f32, book: &FontBook, mut carets: Optio
                 desc = desc.max(d);
                 single = single.max(sg);
             }
-            lines.push(Line { from: i, to: end.max(i), start_x, avail, width, ascent: asc, descent: desc, size, single, hard_end: hard, first });
+            lines.push(Line { from: i, to: end.max(i), start_x, avail, width, ascent: asc, descent: desc, single, hard_end: hard, first });
             first = false;
             i = end.max(i);
             if i >= n {
@@ -778,7 +774,7 @@ fn layout_impl(frame: &Frame, w: f32, h: f32, book: &FontBook, mut carets: Optio
                 if hard {
                     let res = book.resolve(&p.end_style.latin, p.end_style.bold, p.end_style.italic);
                     let (a, d, sg) = face_metrics(&res.face, p.end_style.size);
-                    lines.push(Line { from: n, to: n, start_x: p.mar_l, avail, width: 0.0, ascent: a, descent: d, size: p.end_style.size, single: sg, hard_end: false, first: false });
+                    lines.push(Line { from: n, to: n, start_x: p.mar_l, avail, width: 0.0, ascent: a, descent: d, single: sg, hard_end: false, first: false });
                 }
                 break;
             }

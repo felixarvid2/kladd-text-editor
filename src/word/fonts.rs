@@ -2,7 +2,6 @@
 //! blir Liberation Sans och Times New Roman Liberation Serif på Ubuntu, precis som i
 //! LibreOffice. På Windows och macOS (och på Linux utan fontconfig) via `fontdb`, som läser
 //! systemets typsnittsmappar direkt.
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

@@ -17,7 +17,6 @@ pub struct Rel {
     pub kind: String,
     /// Absolut delnamn utan inledande snedstreck (för interna mål), annars målet som det står.
     pub target: String,
-    #[allow(dead_code)]
     pub external: bool,
 }
 
@@ -85,8 +84,8 @@ impl Package {
         pkg
     }
 
+    #[cfg(test)]
     /// Delens innehållstyp.
-    #[allow(dead_code)]
     pub fn content_type(&self, part: &str) -> Option<&str> {
         if let Some(t) = self.content_types.get(part) {
             return Some(t);

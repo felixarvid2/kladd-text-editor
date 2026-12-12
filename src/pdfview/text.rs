@@ -183,10 +183,7 @@ impl PageText {
         self.byte_glyph.resize(self.text.len(), NO_GLYPH);
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.glyphs.is_empty()
-    }
-
+    #[cfg(test)]
     pub fn line_count(&self) -> usize {
         self.lines.len()
     }

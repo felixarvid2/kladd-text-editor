@@ -131,6 +131,7 @@ impl AnnotState {
         self.ex.clear();
     }
 
+    #[cfg(test)]
     pub fn add(&mut self, a: NewAnnot) {
         self.list.push(a);
     }
@@ -736,6 +737,7 @@ pub(super) fn open_doc(bytes: &[u8], password: Option<&str>) -> Result<Document,
     Ok(doc)
 }
 
+#[cfg(test)]
 /// Skriver `annots` in i PDF:en och ger de nya bytes. En krypterad PDF kommer ut avkrypterad
 /// (lösenordet behövs för att öppna den). Fel ger ett meddelande, aldrig panik.
 pub fn apply(bytes: &[u8], password: Option<&str>, annots: &[NewAnnot]) -> Result<Vec<u8>, String> {

@@ -5,7 +5,6 @@
 //! `pdf_har_en_sida_per_bild` kör vägen redan nu.
 
 // Exporten kopplas till Arkiv-menyn av nästa omgång.
-#![allow(dead_code)]
 
 use krilla::color::rgb;
 use krilla::geom::{PathBuilder, Point, Size, Transform};

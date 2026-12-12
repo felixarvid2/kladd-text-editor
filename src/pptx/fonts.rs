@@ -27,28 +27,17 @@ pub struct FontFace {
     pub data: Arc<Vec<u8>>,
     pub index: u32,
     pub upm: f32,
-    /// hhea-mått (em). Används inte av textmotorn (som räknar som PowerPoint), men finns för
-    /// diagram och tabeller i nästa omgång.
-    #[allow(dead_code)]
-    pub ascent: f32,
-    #[allow(dead_code)]
-    pub descent: f32,
-    #[allow(dead_code)]
-    pub line_gap: f32,
     /// OS/2 winAscent/winDescent (em); PowerPoint räknar radhöjd ur dessa.
     pub win_ascent: f32,
     pub win_descent: f32,
-    /// Typsnittets egen vikt/stil.
-    #[allow(dead_code)]
+    /// Typsnittets egen vikt.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub bold: bool,
-    #[allow(dead_code)]
-    pub italic: bool,
     /// Har en symbolteckentabell (3,0): tecknen ligger i U+F000–U+F0FF.
     pub symbol_cmap: bool,
     /// Vikten (OS/2 `usWeightClass`, 400 = normal).
     pub weight: u16,
     outlines: Mutex<HashMap<u16, Option<Arc<Path>>>>,
-    #[allow(dead_code)]
     pdf_font: OnceLock<Option<krilla::text::Font>>,
 }
 
@@ -87,13 +76,9 @@ impl FontFace {
             family,
             index,
             upm,
-            ascent: hhea.ascender as f32 / upm,
-            descent: -(hhea.descender as f32) / upm,
-            line_gap: hhea.line_gap as f32 / upm,
             win_ascent: if wa > 0.0 { wa / upm } else { hhea.ascender as f32 / upm },
             win_descent: if wd.abs() > 0.0 { wd.abs() / upm } else { -(hhea.descender as f32) / upm },
             bold: face.is_bold() || face.weight().to_number() >= 600,
-            italic: face.is_italic() || face.is_oblique(),
             symbol_cmap,
             weight: face.weight().to_number(),
             outlines: Mutex::default(),
@@ -128,7 +113,6 @@ impl FontFace {
     }
 
     /// Typsnittet för krilla (PDF), skapat en gång.
-    #[allow(dead_code)]
     pub fn pdf_font(&self) -> Option<krilla::text::Font> {
         self.pdf_font
             .get_or_init(|| krilla::text::Font::new(krilla::Data::from(self.data.clone()), self.index))

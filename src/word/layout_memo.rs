@@ -801,12 +801,6 @@ mod tests {
         theme::doc_font(bold, italic)
     }
 
-    /// Dokument i Word-dialekten: stycken med `<!--k:pp-->`-markörer, tomma stycken, rubriker, listor, tabeller,
-    /// `<div align>`, sidbrytningar, innehållsförteckning, fotnoter (definitioner sist) och ibland en textruta.
-    fn doc(r: &mut Rng, paras: usize, boxes: bool) -> String {
-        doc_with(r, paras, boxes, false)
-    }
-
     /// `word`: fotnotsdefinitionerna står som ett block utan tomrader (som Word-läsaren skriver dem), ibland med
     /// fortsättningsrader, slutnoter och tomma rader efter.
     fn doc_with(r: &mut Rng, paras: usize, boxes: bool, word: bool) -> String {
@@ -893,10 +887,6 @@ mod tests {
             at += 1;
         }
         at
-    }
-
-    fn edit(r: &mut Rng, text: &mut String) {
-        edit_near(r, text, false)
     }
 
     fn edit_near(r: &mut Rng, text: &mut String, near: bool) {

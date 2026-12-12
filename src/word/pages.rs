@@ -15,6 +15,7 @@ use egui::{
 
 use super::layout::px;
 use super::markup::{self, Align as HAlign, DocDefaults};
+#[cfg(test)]
 use super::fnotes::{NoteFlow, NoteSpec, PageNotes};
 use super::secpages::PageBox;
 use crate::app::{KladdApp, quiet_button};
@@ -98,6 +99,7 @@ impl Geom {
     }
 }
 
+#[cfg(test)]
 /// Flyttar ner rader som inte ryms på sin sida så att de börjar överst på nästa sida. Rader
 /// delas aldrig; en rad som är högre än en sida står ensam på sin. Galleriets y = 0 är textytans
 /// överkant på första sidan. `groups` är radintervall (stigande, utan överlapp) som hör ihop och
@@ -110,12 +112,14 @@ pub fn paginate(g: &mut Galley, geom: &Geom, ppp: f32, floats: &[(usize, f32)], 
     paginate_breaks(g, geom, ppp, floats, groups, &[]);
 }
 
+#[cfg(test)]
 /// Som `paginate`, men raderna i `breaks` (stigande; sidbrytningsraderna, `<!-- kladd: sidbrytning -->`)
 /// börjar alltid en ny sida om den nuvarande har innehåll.
 pub fn paginate_breaks(g: &mut Galley, geom: &Geom, ppp: f32, floats: &[(usize, f32)], groups: &[std::ops::Range<usize>], breaks: &[usize]) {
     paginate_notes(g, geom, ppp, floats, groups, breaks, &NoteSpec::default());
 }
 
+#[cfg(test)]
 /// Som `paginate_breaks`, men med plats längst ned på sidorna för fotnoterna i `notes` (en rad med en
 /// referens flyttas till nästa sida om inte både raden och noten ryms). Ger fotnoterna per sida.
 #[allow(clippy::too_many_arguments)]

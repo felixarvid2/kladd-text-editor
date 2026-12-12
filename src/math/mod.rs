@@ -6,7 +6,6 @@
 //! * `raster`: rastrerar en utläggning till en alfamask (galleriet, förhandsvisningen).
 //! * `gui`: texturer för egui.
 
-#![allow(dead_code)]
 
 pub mod ast;
 pub mod font;
@@ -29,9 +28,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use layout::Layout;
 
-/// Utlagd formel och dess träd, delad via cachen.
+/// Utlagd formel, delad via cachen.
 pub struct Formula {
-    pub nodes: Vec<ast::Node>,
     pub layout: Layout,
 }
 
@@ -47,10 +45,7 @@ pub fn formula(src: &str, display: bool) -> Option<Arc<Formula>> {
             return f.clone();
         }
     }
-    let f = parse::parse(src).ok().and_then(|nodes| {
-        let layout = layout::layout(&nodes, display)?;
-        Some(Arc::new(Formula { nodes, layout }))
-    });
+    let f = parse::parse(src).ok().and_then(|nodes| Some(Arc::new(Formula { layout: layout::layout(&nodes, display)? })));
     if let Ok(mut c) = CACHE.lock() {
         if c.len() > 512 {
             c.clear();

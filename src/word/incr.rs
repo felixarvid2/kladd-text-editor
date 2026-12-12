@@ -1029,8 +1029,8 @@ fn incremental(old_text: &str, old: &mut Analysis, new_text: &str, min_bytes: us
     Some(delta_info)
 }
 
+#[cfg(test)]
 /// Hjälp för tester och mätning: ändringens byteintervall mellan två texter.
-#[allow(dead_code)]
 pub fn changed_range(old: &str, new: &str) -> Range<usize> {
     let pre = common_prefix(old.as_bytes(), new.as_bytes());
     let suf = common_suffix(old.as_bytes(), new.as_bytes(), old.len().min(new.len()) - pre);

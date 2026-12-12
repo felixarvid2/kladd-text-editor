@@ -154,10 +154,6 @@ fn space_mu(l: Class, r: Class) -> i8 {
     T[col(l)][col(r)]
 }
 
-fn is_alpha(c: char) -> bool {
-    c.is_ascii_alphabetic()
-}
-
 /// Tecknet i Unicodes matematiska alfanumeriska block för stilen (eller tecknet självt).
 pub fn styled(c: char, style: FontStyle, var: bool) -> char {
     let style = if style == FontStyle::Auto && var { FontStyle::It } else { style };

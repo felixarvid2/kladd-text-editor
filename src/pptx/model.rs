@@ -46,7 +46,6 @@ pub struct FontScheme {
 /// En mall (`p:sldMaster`).
 pub struct Master {
     /// Delnamnet (för källbevarande redigering i nästa omgång).
-    #[allow(dead_code)]
     pub part: String,
     pub root: Node,
     pub rels: Vec<Rel>,
@@ -57,7 +56,6 @@ pub struct Master {
 
 /// En layout (`p:sldLayout`).
 pub struct Layout {
-    #[allow(dead_code)]
     pub part: String,
     pub root: Node,
     pub rels: Vec<Rel>,
@@ -66,7 +64,6 @@ pub struct Layout {
 
 /// En bild (`p:sld`).
 pub struct Slide {
-    #[allow(dead_code)]
     pub part: String,
     pub root: Node,
     pub rels: Vec<Rel>,
@@ -74,7 +71,6 @@ pub struct Slide {
     /// `show="0"`: dold i bildspel och PDF.
     pub hidden: bool,
     /// Anteckningsdelen, om den finns (visas av nästa omgång).
-    #[allow(dead_code)]
     pub notes: Option<String>,
 }
 
@@ -98,7 +94,6 @@ pub struct Deck {
     /// Bildstorlek i EMU (`p:sldSz`).
     pub size_emu: (i64, i64),
     /// Anteckningssidans storlek i EMU (`p:notesSz`).
-    #[allow(dead_code)]
     pub notes_size_emu: (i64, i64),
     /// Numret på första bilden (`firstSlideNum`, standard 1).
     pub first_slide_num: i64,
@@ -109,7 +104,6 @@ pub struct Deck {
     pub themes: Vec<Theme>,
     pub embedded_fonts: Vec<EmbeddedFont>,
     /// `ppt/tableStyles.xml`.
-    #[allow(dead_code)]
     pub table_styles: Option<Node>,
     /// Typsnitten (delas med en ombyggd presentation efter en redigering, se `from_package`).
     pub fonts: Arc<FontBook>,
@@ -121,8 +115,8 @@ pub struct Deck {
 }
 
 /// Grovt innehåll på en bild (för jämförelseprovet och statusraden).
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default)]
-#[allow(dead_code)] // används av jämförelseprovet
 pub struct SlideFeatures {
     pub chart: bool,
     pub emf: bool,
@@ -435,8 +429,8 @@ impl Deck {
         self.first_slide_num + i as i64
     }
 
+    #[cfg(test)]
     /// Vad en bild innehåller (diagram, EMF/WMF, SmartArt, tabeller).
-    #[allow(dead_code)] // används av jämförelseprovet
     pub fn features(&self, i: usize) -> SlideFeatures {
         let mut f = SlideFeatures::default();
         let Some(s) = self.slides.get(i) else { return f };

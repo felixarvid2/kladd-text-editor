@@ -126,7 +126,6 @@ pub fn is_ext(ext: &str) -> bool {
 }
 
 /// Renderar bild `i` till RGBA i `w`×`h` bildpunkter.
-#[allow(dead_code)]
 pub fn render_slide(deck: &Deck, i: usize, w: u32, h: u32) -> Option<(u32, u32, Vec<u8>)> {
     let scene = render::slide_scene(deck, i);
     raster::render(&scene, w, h).map(raster::to_rgba)

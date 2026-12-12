@@ -25,16 +25,8 @@ pub struct Changes {
 }
 
 impl Changes {
-    pub fn is_empty(&self) -> bool {
-        self.objects.is_empty() && self.removed.is_empty()
-    }
 
-    /// Lägger till eller ersätter ett objekt.
-    pub fn set(&mut self, id: ObjectId, obj: Object) {
-        self.removed.remove(&id);
-        self.objects.insert(id, obj);
-    }
-
+    #[cfg(test)]
     /// Tar bort ett objekt.
     pub fn remove(&mut self, id: ObjectId) {
         self.objects.remove(&id);
