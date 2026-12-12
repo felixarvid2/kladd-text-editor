@@ -43,6 +43,8 @@ use crate::theme::{self, Palette};
 pub(crate) mod commands;
 #[path = "session.rs"]
 mod session;
+#[path = "compare.rs"]
+mod compare;
 #[path = "save_guard.rs"]
 mod save_guard;
 // EPUB-läsläget i appen (flik, sidopanel, tangenter, lägesminne).
@@ -275,6 +277,7 @@ enum Seek {
 
 pub struct KladdApp {
     tabs_state: session::Tabs,
+    compare: Option<compare::Compare>,
     conflict: Option<save_guard::Conflict>,
     recovery: crate::recovery::Recovery,
     recovery_prompt: Option<crate::recovery::Prompt>,
@@ -450,6 +453,7 @@ impl KladdApp {
         crate::timing::mark("återställning kontrollerad");
         let mut app = Self {
             tabs_state: Default::default(),
+            compare: None,
             conflict: None,
             recovery,
             recovery_prompt: crate::recovery::Prompt::new(orphans),
@@ -1715,7 +1719,7 @@ impl KladdApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.conflict.is_some() || self.pending_close.is_some() || self.history.is_some() || self.templates.is_some() || self.pending_docx.is_some() || self.pending_password.is_some() || self.print.is_open() || self.wv.page_dlg.is_some() || self.wv.hf_dlg.is_some() || self.docs.get(self.active).and_then(|d| d.pdfv.as_ref()).is_some_and(|t| t.dialog_open()) {
+        if self.compare.is_some() || self.conflict.is_some() || self.pending_close.is_some() || self.history.is_some() || self.templates.is_some() || self.pending_docx.is_some() || self.pending_password.is_some() || self.print.is_open() || self.wv.page_dlg.is_some() || self.wv.hf_dlg.is_some() || self.docs.get(self.active).and_then(|d| d.pdfv.as_ref()).is_some_and(|t| t.dialog_open()) {
             return;
         }
         // Vim först: den tar sina tangenter (även Ctrl+O i normalläget) före Kladds genvägar.
@@ -4236,6 +4240,7 @@ impl eframe::App for KladdApp {
         self.update_outs(&ctx);
         self.docx_dialog(&ctx, &p);
         self.history_dialog(&ctx, &p);
+        self.compare_dialog(&ctx, &p);
         self.templates_dialog(&ctx, &p);
         self.pptx_new_dialog(&ctx, &p);
         self.password_dialog(&ctx, &p);

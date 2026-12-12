@@ -8,4 +8,4 @@ mod pdf;
 mod text;
 mod word;
 
-pub(crate) use harness::Ui;
+pub(crate) use harness::{TempDir, Ui};

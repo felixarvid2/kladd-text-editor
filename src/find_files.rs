@@ -1,6 +1,9 @@
 //! Sök i filer: söker i arbetsmappen eller i alla öppna flikar i en bakgrundstråd (med avbryt),
 //! visar träffarna grupperade per fil i en panel längst ned och kan ersätta över flera filer.
 
+#[path="search_documents.rs"]
+mod documents;
+use crate::document_text::Location;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,6 +44,7 @@ pub struct Hit {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
+    Document { id:Option<u64>, path:Option<PathBuf>, location:Location },
     File(PathBuf),
     /// En öppen flik (dokument-id), för träffar i "alla öppna flikar".
     Tab(u64),
@@ -57,6 +61,7 @@ pub struct FileHits {
 
 /// Var sökningen letar.
 pub enum Source {
+    Documents(documents::Documents),
     /// Alla filer under `root`. `overrides` är texten i öppna flikar (sökvägen -> text) som används
     /// i stället för filen på disk, så att träffarna stämmer med det som syns i fliken.
     Dir { root: PathBuf, overrides: HashMap<PathBuf, String> },
@@ -138,6 +143,7 @@ pub fn run_search(source: Source, spec: &Spec, cancel: &AtomicBool, mut emit: im
     let (mut files, mut skipped, mut total) = (0usize, 0usize, 0usize);
     let mut truncated = false;
     match source {
+        Source::Documents(d)=>return documents::run(d,spec,cancel,emit),
         Source::Tabs(tabs) => {
             for (id, label, text) in tabs {
                 if cancel.load(Ordering::Relaxed) || truncated {
@@ -241,6 +247,8 @@ pub struct State {
     query: String,
     replacement: String,
     show_replace: bool,
+    documents:bool,
+    pending:Option<(PathBuf,Location,usize,usize)>,
     case_sensitive: bool,
     whole_word: bool,
     regex: bool,
@@ -318,7 +326,7 @@ impl KladdApp {
     fn plain_tabs(&self) -> Vec<(u64, String, String)> {
         self.docs
             .iter()
-            .filter(|d| !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none())
+            .filter(|d| !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none() && d.pptx.is_none() && d.excel.is_none() && d.epub.is_none())
             .map(|d| (d.id, d.title(), d.text.clone()))
             .collect()
     }
@@ -335,7 +343,13 @@ impl KladdApp {
             self.ff.status.clear();
             return;
         }
-        let source = match self.ff.scope {
+        let source = if self.ff.documents {
+            let root=if self.ff.scope==Scope::Folder{
+                let Some(root)=self.settings.workspace.clone() else{self.ff.status=t("Öppna en mapp först").into();return};
+                Some(root)
+            }else{None};
+            Source::Documents(documents::source(self,root))
+        }else{match self.ff.scope {
             Scope::Tabs => Source::Tabs(self.plain_tabs()),
             Scope::Folder => {
                 let Some(root) = self.settings.workspace.clone() else {
@@ -345,12 +359,12 @@ impl KladdApp {
                 let overrides = self
                     .docs
                     .iter()
-                    .filter(|d| !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none())
+                    .filter(|d| !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none() && d.pptx.is_none() && d.excel.is_none() && d.epub.is_none())
                     .filter_map(|d| d.path.clone().map(|p| (p, d.text.clone())))
                     .collect();
                 Source::Dir { root, overrides }
             }
-        };
+        }};
         // Ogiltigt reguljärt uttryck visas direkt i stället för i tråden.
         if let Err(e) = hits_in_text("", &spec) {
             self.ff.error = Some(e);
@@ -412,6 +426,7 @@ impl KladdApp {
     /// Öppnar träffens fil och markerar träffen.
     fn goto_hit(&mut self, ctx: &egui::Context, target: &Target, start: usize, end: usize) {
         match target {
+            Target::Document{..}=>return self.goto_document(ctx,target,start,end),
             Target::Tab(id) => {
                 let Some(i) = self.index_of(*id) else {
                     self.notify(ctx, t("Fliken är stängd."), true);
@@ -446,6 +461,7 @@ impl KladdApp {
     /// Ersätter alla träffar i resultatet. Öppna flikar ändras i minnet (och sparas om de var
     /// ostörda), övriga filer skrivs på disk.
     fn replace_in_all(&mut self, ctx: &egui::Context) {
+        if self.ff.documents {return}
         let Some(spec) = self.ff.result_spec.clone() else { return };
         let repl = self.ff.replacement.clone();
         let (mut files, mut count) = (0usize, 0usize);
@@ -455,10 +471,11 @@ impl KladdApp {
         let targets: Vec<_> = self.ff.results.iter().map(|f| (f.target.clone(),f.fingerprint)).collect();
         for (tg,hash) in targets {
             let idx = match &tg {
+                Target::Document{..}=>continue,
                 Target::Tab(id) => self.index_of(*id),
                 Target::File(p) => {
                     let canon = p.canonicalize().unwrap_or_else(|_| p.clone());
-                    self.docs.iter().position(|d| d.path.as_deref() == Some(canon.as_path()) && !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none())
+                    self.docs.iter().position(|d| d.path.as_deref() == Some(canon.as_path()) && !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none() && d.pptx.is_none() && d.excel.is_none() && d.epub.is_none())
                 }
             };
             match (idx, &tg) {
@@ -493,7 +510,7 @@ impl KladdApp {
                     count += done.count;
                 }
                 (None, Target::File(p)) => {expected.insert(p.clone(),hash);disk.push(p.clone());},
-                (None, Target::Tab(_)) => {}
+                (None, Target::Tab(_)|Target::Document{..}) => {}
             }
         }
         for (p, r) in replace_checked(&disk, &spec, &repl, &expected) {
@@ -518,6 +535,7 @@ impl KladdApp {
     /// Resultatpanelen längst ned.
     pub(crate) fn find_files_panel(&mut self, ui: &mut Ui, p: &Palette) {
         self.poll_find_files();
+        self.pending_search_hit(ui.ctx());
         if !self.ff.open {
             return;
         }
@@ -545,6 +563,15 @@ impl KladdApp {
                     }
                     if crate::workspace::chip(ui, p, t("Flikar"), self.ff.scope == Scope::Tabs, t("Sök i alla öppna flikar")).clicked() {
                         self.ff.scope = Scope::Tabs;
+                    }
+                    if ui.checkbox(&mut self.ff.documents,t("Även dokument")).on_hover_text(
+                        t("Sök i Word, ODT, PDF, EPUB, PowerPoint och Excel. Endast sökning.")).changed(){
+                        self.cancel_find_files();
+                        self.ff.results.clear();
+                        self.ff.show_replace=false;
+                        self.ff.confirm_replace=false;
+                        self.ff.status.clear();
+                        run=!self.ff.query.is_empty();
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if crate::icons::button(ui, p, crate::icons::Icon::Close, 24.0, false, t("Stäng (Esc)"), p.editor).clicked() {
@@ -590,7 +617,7 @@ impl KladdApp {
                         run = true;
                     }
                     let label = if self.ff.show_replace { t("Dölj ersätt") } else { t("Ersätt…") };
-                    if ui.add(quiet_button(label, p).min_size(vec2(0.0, 28.0))).clicked() {
+                    if !self.ff.documents && ui.add(quiet_button(label, p).min_size(vec2(0.0, 28.0))).clicked() {
                         self.ff.show_replace = !self.ff.show_replace;
                     }
                 });

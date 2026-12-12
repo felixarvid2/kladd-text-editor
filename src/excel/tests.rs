@@ -363,3 +363,21 @@ fn excel_number_separators_and_date_systems() {
     assert_eq!(format_cell(0., "yyyy.mm.dd", true, true), "1904.01.01");
     assert_eq!(format_cell(1462., "yyyy.mm.dd", false, false), "1904.01.01");
 }
+
+#[test]
+fn excel_search_uses_unsaved_cells_and_locations() {
+    use crate::document_text::Location;
+    let mut book = Workbook::open(example(), "xlsx").unwrap();
+    book.sheets[0].selected = (1, 1);
+    book.edit("Osparat".into());
+    let parts = book.search_parts();
+    assert_eq!(parts.len(), 2);
+    let Location::Sheet(name, cells) = &parts[0].location else { panic!() };
+    assert_eq!(name, "År & pris");
+    assert_eq!(cells.len(), 2);
+    assert_eq!(parts[0].text, "B2\tOsparat\nD2\tHej\n");
+    let (offset, row, col) = cells[1];
+    assert_eq!(&parts[0].text[offset..], "D2\tHej\n");
+    book.restore_location((name.clone(), row, col));
+    assert_eq!(book.location(), (name.clone(), 1, 3));
+}

@@ -525,3 +525,21 @@ fn markdown_large_frame_time() {
         println!("md {kb} kB ({} byte): läsläge={reading}, stilla överst {still:?}, rullning {scroll:?}, stilla mitt {mid:?}", text.len());
     }
 }
+
+#[test]
+fn compare_dialog_keeps_both_files() {
+    let mut ui = Ui::new();
+    let a = ui.dir.write("a.txt", "ett\ntvå");
+    let b = ui.dir.write("b.txt", "ett\ntre");
+    ui.open(&a);
+    ui.open(&b);
+    ui.click("Verktyg");
+    ui.click("Jämför dokument…");
+    ui.click("Jämför");
+    ui.wait_for("Skillnader  1");
+    ui.click("Endast skillnader");
+    ui.click("Stäng");
+    assert_eq!(ui.text(), "ett\ntre");
+    assert_eq!(std::fs::read_to_string(a).unwrap(), "ett\ntvå");
+    assert_eq!(std::fs::read_to_string(b).unwrap(), "ett\ntre");
+}

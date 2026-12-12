@@ -347,3 +347,31 @@ impl Workbook {
         }
     }
 }
+
+impl Workbook {
+    pub(crate) fn search_parts(&self) -> Vec<crate::document_text::Part> {
+        use crate::document_text::{Location, Part};
+        self.sheets
+            .iter()
+            .map(|s| {
+                let mut cells = Vec::new();
+                let mut text = String::new();
+                let mut positions: Vec<_> = s.cells.keys().chain(s.edits.keys()).copied().collect();
+                positions.sort_unstable();
+                positions.dedup();
+                for pos in positions {
+                    let (value, _) = s.display(pos, self.revision != 0);
+                    if value.is_empty() {
+                        continue;
+                    }
+                    cells.push((text.len(), pos.0, pos.1));
+                    text.push_str(&address(pos));
+                    text.push('\t');
+                    text.push_str(value);
+                    text.push('\n');
+                }
+                Part { label: s.name.clone(), text, location: Location::Sheet(s.name.clone(), cells.into()) }
+            })
+            .collect()
+    }
+}

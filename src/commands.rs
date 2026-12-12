@@ -482,6 +482,7 @@ pub static ALL: &[Command] = &[
     Command::new("format.styles", "Ändra formatmall…", Format, "", |e| e.word, |a, _| a.open_styles_dialog(None)).scope(Scope::Word).sep(),
     Command::new("format.page_setup", "Sidinställningar…", Format, "", |e| e.word, |a, _| a.open_page_dialog()).scope(Scope::Word),
     // --------------------------------------------------------------- Verktyg
+    Command::new("tools.compare", "Jämför dokument…", Tools, "", always, |a, _| a.open_compare()),
     Command::new("tools.settings", "Inställningar…", Tools, "Ctrl+,", always, |a, _| a.open_settings(None)),
     Command::new("tools.palette", "Kommandopalett…", Tools, "Ctrl+Shift+P", always, |a, _| a.open_palette()),
     Command::new("tools.spell", "Stavningskontroll", Tools, "", always, |a, _| a.settings.spell = !a.settings.spell).checked(|e| e.settings.spell).sep(),

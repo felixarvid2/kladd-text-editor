@@ -79,7 +79,7 @@ pub const WORD_BACKGROUND_BYTES: u64 = 100_000;
 pub const WORD_BACKGROUND_UNPACKED_BYTES: u64 = 1_000_000;
 
 /// Delarnas sammanlagda storlek uppackade, ur zip-katalogen (ingen del packas upp). 0 om filen inte är ett zip-arkiv.
-fn unpacked_len(path: &Path) -> u64 {
+pub(crate) fn unpacked_len(path: &Path) -> u64 {
     let Ok(f) = std::fs::File::open(path) else { return 0 };
     let Ok(mut zip) = zip::ZipArchive::new(std::io::BufReader::new(f)) else { return 0 };
     (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|e| e.size())).fold(0, u64::saturating_add)
