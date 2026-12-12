@@ -55,6 +55,8 @@ pub struct Snapshot {
     pub pptx: bool,
     #[serde(default)]
     pub excel: bool,
+    #[serde(default)]
+    pub pdf_viewer: bool,
     /// Sekunder sedan 1970.
     pub saved_at: u64,
     pub images: Vec<ImageRef>,
@@ -93,6 +95,7 @@ impl Snapshot {
             word_view: doc.word_view,
             pptx: doc.pptx.is_some(),
             excel: doc.excel.is_some(),
+            pdf_viewer: doc.pdfv.is_some(),
             saved_at,
             images,
         };
@@ -150,6 +153,7 @@ fn write_snapshot(dir: &Path, snap: &Snapshot, images: &[Vec<u8>], package: Opti
     let json = json_path(dir, snap.pid, snap.id);
     // Hela filen först. JSON-filen visar att en säkerhetskopia finns och skrivs sist.
     match package {
+        Some(bytes) if snap.pdf_viewer => write_atomic(&json.with_extension("pdf"), bytes)?,
         Some(bytes) if snap.excel => write_atomic(&json.with_extension("xlsx"), bytes)?,
         Some(bytes) => write_atomic(&deck_path(&json), bytes)?,
         None => {
@@ -180,6 +184,7 @@ fn write_snapshot(dir: &Path, snap: &Snapshot, images: &[Vec<u8>], package: Opti
 
 fn delete_files(json: &Path) {
     let _ = std::fs::remove_file(json);
+    let _ = std::fs::remove_file(json.with_extension("pdf"));
     let _ = std::fs::remove_file(deck_path(json));
     let _ = std::fs::remove_file(json.with_extension("xlsx"));
     let _ = std::fs::remove_dir_all(side_dir(json));
@@ -288,7 +293,7 @@ impl Recovery {
             .touched
             .iter()
             .copied()
-            .filter(|id| !docs.iter().any(|d| d.id == *id && d.dirty && d.pdfv.is_none()))
+            .filter(|id| !docs.iter().any(|d| d.id == *id && d.dirty && d.pdfv.as_ref().is_none_or(|p|p.password.is_none())))
             .collect();
         for id in stale {
             self.forget(id);
@@ -297,14 +302,18 @@ impl Recovery {
             return false;
         }
         let saved_at = unix_now();
-        // PDF-flikar (sidändringar) har ingen text att återställa; en presentation sparas som hel .pptx.
-        for doc in docs.iter().filter(|d| d.dirty && d.pdfv.is_none()) {
+        // Skriv aldrig en okrypterad säkerhetskopia av en lösenordsskyddad PDF.
+        for doc in docs.iter().filter(|d| d.dirty && d.pdfv.as_ref().is_none_or(|p|p.password.is_none())) {
+            let pdf = match doc.pdfv.as_ref().map(|t|t.edited_bytes()).transpose() {
+                Ok(data)=>data,
+                Err(_)=>continue,
+            };
             let hash = match &doc.pptx {
                 Some(tab) => match tab.recovery_rev() {
                     Some(rev) => rev ^ (1 << 63),
                     None => continue,
                 },
-                None => content_hash(doc),
+                None => pdf.as_deref().map(crate::autosave::fingerprint_of).unwrap_or_else(||content_hash(doc)),
             };
             if self.written.get(&doc.id) == Some(&hash) {
                 continue;
@@ -314,7 +323,7 @@ impl Recovery {
             let package = match (&doc.pptx, &doc.excel) {
                 (Some(tab), _) => Some(tab.recovery_bytes()),
                 (_, Some(book)) => Some(book.bytes()),
-                _ => None,
+                _ => pdf.map(Ok),
             };
             // Om filen inte går att skriva försöker nästa varv igen.
             let Ok(package) = package.transpose() else { continue };
@@ -446,6 +455,24 @@ impl Found {
         doc.path = path;
         doc.dirty = true;
         Some(doc)
+    }
+
+    pub fn try_restore(&self,ctx:&egui::Context,id:u64,untitled:usize)->Option<Document> {
+        if self.snap.pdf_viewer {
+            let path=self.snap.path.as_ref()?;
+            let bytes=Arc::new(std::fs::read(self.json.with_extension("pdf")).ok()?);
+            let engine=crate::pdfview::engine::PdfEngine::open(bytes.clone(), None,ctx.clone()).ok()?;
+            let meta=crate::pdfview::meta::read_meta(&bytes,None);
+            let view=crate::pdfview::view::PdfView::new(engine,meta,bytes,None);
+            let mut tab=crate::pdfview::chrome::PdfTab::new(view,None,crate::pdfview::chrome::file_stamp(path));
+            tab.pages_changed=true;
+            let mut doc=Document::pdf_tab(id,path,tab);
+            doc.dirty=true;
+            return Some(doc)
+        }
+        if self.snap.pptx {return self.pptx_document(id)}
+        let doc=self.into_document(id,untitled);
+        (!self.snap.excel || doc.excel.is_some()).then_some(doc)
     }
 
     pub fn discard(&self) {

@@ -6,4 +6,15 @@ pub const EN: &[(&str, &str)] = &[
     ("Gruppera flikar efter mapp", "Group tabs by folder"),
     ("Öppna föregående flikar vid start", "Reopen previous tabs on startup"),
     ("Sök i inställningar…", "Search settings…"),
+
+    ("Filen har ändrats utanför Kladd","The file has changed outside Kladd"),
+    ("Filen har ändrats sedan sökningen","The file has changed since the search"),
+    ("Filen har flyttats eller tagits bort","The file was moved or deleted"),
+    ("Skapa filen igen","Recreate file"),
+    ("Spara en kopia för att behålla båda versionerna.","Save a copy to keep both versions."),
+    ("En säkerhetskopia kunde inte läsas och finns kvar på disk.","A backup could not be read and remains on disk."),
+    ("Spara version som…","Save version as…"),
+    ("Välj ett nytt namn med samma filändelse.","Choose a new name with the same extension."),
+    ("Spara en kopia av versionen och öppna den i en egen flik. Originalet ligger kvar.","Save a copy and open it in a separate tab. The original stays in place."),
+    ("Uppdateringens SHA-256 saknas eller stämmer inte.","The update SHA-256 checksum is missing or incorrect."),
 ];

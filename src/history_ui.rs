@@ -20,6 +20,7 @@ pub enum Action {
     Close,
     /// Ersätt flikens innehåll med versionen.
     Restore(u64),
+    Copy(u64),
     /// Öppna versionen i en ny flik.
     OpenNew(u64),
 }
@@ -33,6 +34,7 @@ pub struct Dialog {
     pub doc_id: u64,
     pub path: PathBuf,
     binary: bool,
+    copy_only: bool,
     root: PathBuf,
     versions: Vec<Version>,
     selected: Option<usize>,
@@ -49,6 +51,7 @@ impl Dialog {
             doc_id: doc.id,
             path: path.to_path_buf(),
             binary: history::is_binary_path(path),
+            copy_only: doc.pdfv.is_some() || doc.excel.is_some() || doc.pptx.is_some(),
             root,
             versions,
             selected: None,
@@ -138,6 +141,10 @@ impl Dialog {
                         action = Action::Close;
                     }
                     if let Some(v) = self.selected.and_then(|i| self.versions.get(i)) {
+                        if self.copy_only {
+                            if ui.button(t("Spara version som…")).clicked(){action=Action::Copy(v.ts_ms);}
+                            return;
+                        }
                         if ui.add(crate::app::quiet_button(t("Öppna som ny flik"), p).min_size(vec2(0.0, 32.0))).clicked() {
                             action = Action::OpenNew(v.ts_ms);
                         }
@@ -165,6 +172,9 @@ impl Dialog {
     fn right_pane(&self, ui: &mut Ui, p: &Palette, h: f32) {
         ui.set_min_height(h);
         match &self.view {
+            None if self.copy_only => {
+                ui.label(t("Spara en kopia av versionen och öppna den i en egen flik. Originalet ligger kvar."));
+            }
             None => {
                 ui.label(
                     RichText::new(t("Det här formatet kan inte jämföras som text. Återställ versionen eller öppna den i en ny flik."))

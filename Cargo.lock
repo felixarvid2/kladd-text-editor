@@ -2605,6 +2605,7 @@ dependencies = [
  "rustybuzz",
  "serde",
  "serde_json",
+ "sha2",
  "similar",
  "spellbook",
  "symphonia",

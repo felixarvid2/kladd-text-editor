@@ -34,7 +34,7 @@ pub fn fingerprint_of(bytes: &[u8]) -> u64 {
 }
 
 /// Kontrollsumman av filen på disk, om den är högst `limit` byte och går att läsa.
-fn fingerprint_file(path: &Path, limit: u64) -> Option<u64> {
+pub(crate) fn fingerprint_file(path: &Path, limit: u64) -> Option<u64> {
     if std::fs::metadata(path).ok()?.len() > limit {
         return None;
     }

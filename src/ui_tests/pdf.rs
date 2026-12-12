@@ -83,3 +83,23 @@ fn pdf_highlight_annotation_and_save() {
     let bytes = std::fs::read(&file).unwrap();
     assert!(bytes.windows(10).any(|w| w == b"/Highlight"), "PDF-filen innehåller en Highlight-anteckning");
 }
+
+#[test]
+fn pdf_recovery_keeps_unsaved_pages() {
+    let mut ui=Ui::new();
+    let path=open_pdf(&mut ui);
+    let ctx=ui.app().tabs_state.ctx.clone().unwrap();
+    let initial=page_count(&ui);
+    ui.app_mut().pdf_organize(&ctx,crate::pdfview::pages::OrgOp::Delete(vec![0]));
+    assert_eq!(page_count(&ui),initial-1);
+    let mut recovery=crate::recovery::Recovery::with_dir(ui.dir.join("recovery"));
+    assert!(recovery.sync(&ui.app().docs,true));
+    recovery.shutdown(&ui.app().docs);
+    let items=crate::recovery::find_orphans(recovery.dir(),&|_|false);
+    assert_eq!(items.len(),1);
+    let doc=items[0].try_restore(&ctx,123,1).unwrap();
+    assert!(doc.dirty);
+    assert_eq!(doc.path,Some(path));
+    assert_eq!(doc.pdfv.unwrap().view.page_count(), initial-1);
+    fn page_count(ui:&Ui)->usize{ui.app().docs[0].pdfv.as_ref().unwrap().view.page_count()}
+}

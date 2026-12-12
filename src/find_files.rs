@@ -48,6 +48,7 @@ pub enum Target {
 
 #[derive(Clone, Debug)]
 pub struct FileHits {
+    pub fingerprint: u64,
     pub target: Target,
     /// Visningsnamn: sökväg relativt arbetsmappen, eller flikens titel.
     pub label: String,
@@ -146,7 +147,7 @@ pub fn run_search(source: Source, spec: &Spec, cancel: &AtomicBool, mut emit: im
                 if let Ok(hits) = hits_in_text(&text, spec) {
                     if !hits.is_empty() {
                         total += hits.len();
-                        emit(Msg::Found(FileHits { target: Target::Tab(id), label, hits }));
+                        emit(Msg::Found(FileHits { fingerprint: crate::doc::hash_text(&text), target: Target::Tab(id), label, hits }));
                     }
                 }
                 truncated = total >= MAX_HITS;
@@ -167,7 +168,7 @@ pub fn run_search(source: Source, spec: &Spec, cancel: &AtomicBool, mut emit: im
                     if !hits.is_empty() {
                         total += hits.len();
                         let label = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-                        emit(Msg::Found(FileHits { target: Target::File(path), label, hits }));
+                        emit(Msg::Found(FileHits { fingerprint: crate::doc::hash_text(&text), target: Target::File(path), label, hits }));
                     }
                 } else {
                     // Ogiltigt reguljärt uttryck: ingen mening att gå vidare.
@@ -183,16 +184,33 @@ pub fn run_search(source: Source, spec: &Spec, cancel: &AtomicBool, mut emit: im
 
 /// Ersätter i filer på disk (som UTF-8-text). Ger per fil antal ersättningar eller ett fel.
 /// Filer utan träff lämnas orörda.
-pub fn replace_in_files(paths: &[PathBuf], spec: &Spec, repl: &str) -> Vec<(PathBuf, Result<usize, String>)> {
+#[cfg(test)]
+fn replace_in_files(paths: &[PathBuf], spec: &Spec, repl: &str) -> Vec<(PathBuf, Result<usize, String>)> {
+    replace_checked(paths,spec,repl,&HashMap::new())
+}
+
+fn backup(path:&Path, text:&str) -> Result<(),String>{
+    let bytes=std::fs::read(path).map_err(|e|e.to_string())?;
+    if bytes!=text.as_bytes(){return Err(t("Filen har ändrats utanför Kladd").to_owned());}
+    crate::history::record(&crate::history::root(),path,&bytes,crate::history::now_ms(),&Default::default())
+        .map(|_|()).map_err(|e|e.to_string())
+}
+
+fn replace_checked(paths: &[PathBuf], spec: &Spec, repl: &str, expected:&HashMap<PathBuf,u64>) -> Vec<(PathBuf, Result<usize, String>)> {
     paths
         .iter()
         .map(|p| {
             let r = (|| {
                 let text = read_text_file(p).ok_or_else(|| t("kunde inte läsas som text").to_owned())?;
+                if expected.get(p).is_some_and(|&hash| hash!=crate::doc::hash_text(&text)){
+                    return Err(t("Filen har ändrats sedan sökningen").to_owned());
+                }
                 match search::replace_text(&text, spec, repl, None) {
                     None => Ok(0),
                     Some(done) => {
-                        std::fs::write(p, done.text.as_bytes()).map_err(|e| e.to_string())?;
+                        backup(p,&text)?;
+                        if read_text_file(p).as_deref()!=Some(&text){return Err(t("Filen har ändrats sedan sökningen").to_owned());}
+                        crate::doc::write_atomic(p, done.text.as_bytes()).map_err(|e| e.to_string())?;
                         Ok(done.count)
                     }
                 }
@@ -433,8 +451,9 @@ impl KladdApp {
         let (mut files, mut count) = (0usize, 0usize);
         let mut errors: Vec<String> = Vec::new();
         let mut disk: Vec<PathBuf> = Vec::new();
-        let targets: Vec<Target> = self.ff.results.iter().map(|f| f.target.clone()).collect();
-        for tg in targets {
+        let mut expected = HashMap::new();
+        let targets: Vec<_> = self.ff.results.iter().map(|f| (f.target.clone(),f.fingerprint)).collect();
+        for (tg,hash) in targets {
             let idx = match &tg {
                 Target::Tab(id) => self.index_of(*id),
                 Target::File(p) => {
@@ -445,7 +464,21 @@ impl KladdApp {
             match (idx, &tg) {
                 (Some(i), _) => {
                     let doc = &mut self.docs[i];
+                    if crate::doc::hash_text(&doc.text)!=hash {
+                        errors.push(format!("{} – {}",doc.title(), t("Filen har ändrats sedan sökningen")));
+                        continue;
+                    }
                     let Some(done) = search::replace_text(&doc.text, &spec, &repl, None) else { continue };
+                    if !doc.dirty && let Some(path)=doc.path.as_deref() {
+                        if self.autosave.disk_state(doc.id,path)!=crate::autosave::Disk::Unchanged {
+                            errors.push(format!("{} – {}",doc.title(),t("Filen har ändrats utanför Kladd")));
+                            continue;
+                        }
+                        if let Err(e)=std::fs::read(path).and_then(|b|crate::history::record(&crate::history::root(),path,&b,crate::history::now_ms(),&Default::default())){
+                            errors.push(format!("{} – {e}",doc.title()));
+                            continue;
+                        }
+                    }
                     let was_clean = !doc.dirty;
                     doc.text = done.text;
                     doc.on_edited();
@@ -453,17 +486,17 @@ impl KladdApp {
                         if let Some(path) = doc.path.clone() {
                             if let Err(e) = doc.save_to(&path) {
                                 errors.push(format!("{}: {e}", doc.title()));
-                            }
+                            } else {self.after_save(i,&path);}
                         }
                     }
                     files += 1;
                     count += done.count;
                 }
-                (None, Target::File(p)) => disk.push(p.clone()),
+                (None, Target::File(p)) => {expected.insert(p.clone(),hash);disk.push(p.clone());},
                 (None, Target::Tab(_)) => {}
             }
         }
-        for (p, r) in replace_in_files(&disk, &spec, &repl) {
+        for (p, r) in replace_checked(&disk, &spec, &repl, &expected) {
             match r {
                 Ok(0) => {}
                 Ok(n) => {
@@ -894,4 +927,15 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "zab och zab\r\nzab");
         let _ = std::fs::remove_dir_all(&d);
     }
+    #[test]
+    fn stale_mass_replace_skips_changed_files() {
+        let path=std::env::temp_dir().join(format!("kladd-stale-{}.txt",std::process::id()));
+        std::fs::write(&path,"foo ändrad").unwrap();
+        let hashes=HashMap::from([(path.clone(),crate::doc::hash_text("foo"))]);
+        let result=replace_checked(std::slice::from_ref(&path),&spec("foo"),"ny",&hashes);
+        assert!(result[0].1.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(),"foo ändrad");
+        std::fs::remove_file(path).unwrap();
+    }
+
 }

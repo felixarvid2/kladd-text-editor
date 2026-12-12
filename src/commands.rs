@@ -368,7 +368,7 @@ pub static ALL: &[Command] = &[
     Command::new("file.pptx_edit", "Redigera presentationen", File, "Ctrl+E", |e| e.pptx, |a, _| a.pptx_toggle_edit()).scope(Scope::Pptx),
     Command::new("file.pptx_edit_copy", "Redigera en kopia", File, "", |e| e.pptx, |a, c| a.pptx_action(c, crate::pptx::view::Action::EditCopy)).scope(Scope::Pptx),
     Command::new("file.print", "Skriv ut…", File, "Ctrl+P", |e| e.has_doc && !e.excel, |a, c| a.open_print(c)),
-    Command::new("file.history", "Versionshistorik…", File, "", |e| e.has_path && !e.pdf && !e.pptx && !e.excel, |a, c| a.open_history(c)),
+    Command::new("file.history", "Versionshistorik…", File, "", |e| e.has_path && !e.epub, |a, c| a.open_history(c)),
     Command::new("file.open_folder", "Öppna mapp…", File, "", always, |a, c| a.request_folder(c)).sep(),
     Command::new("file.close_folder", "Stäng mapp", File, "", |e| e.settings.workspace.is_some(), |a, _| a.close_workspace()),
     Command::new("file.quick_open", "Snabböppna…", File, "Ctrl+E", always, |a, c| a.open_quick(c)),

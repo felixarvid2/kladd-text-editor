@@ -83,7 +83,7 @@ pub fn dir_for(root: &Path, path: &Path) -> PathBuf {
 /// Binära format (visas inte som text i diffen).
 pub fn is_binary_path(path: &Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm" | "odt" | "ott" | "pdf")
+    crate::pptx::is_ext(&ext) || crate::excel::EXTENSIONS.contains(&ext.as_str()) || matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm" | "odt" | "ott" | "pdf")
 }
 
 fn version_file(dir: &Path, ts_ms: u64) -> PathBuf {

@@ -43,6 +43,8 @@ use crate::theme::{self, Palette};
 pub(crate) mod commands;
 #[path = "session.rs"]
 mod session;
+#[path = "save_guard.rs"]
+mod save_guard;
 // EPUB-läsläget i appen (flik, sidopanel, tangenter, lägesminne).
 #[path = "epub/glue.rs"]
 mod epub_glue;
@@ -190,6 +192,7 @@ impl Default for Settings {
 
 enum DialogResult {
     Open(Vec<PathBuf>),
+    HistoryCopy { source: PathBuf, ts: u64, dest: Option<PathBuf> },
     InsertImage { doc_id: u64, path: Option<PathBuf> },
     SaveAs { doc_id: u64, path: Option<PathBuf>, then_close: bool, exit: bool },
     /// "Spara kopia" av en PDF som visas i PDF-visaren.
@@ -272,6 +275,7 @@ enum Seek {
 
 pub struct KladdApp {
     tabs_state: session::Tabs,
+    conflict: Option<save_guard::Conflict>,
     recovery: crate::recovery::Recovery,
     recovery_prompt: Option<crate::recovery::Prompt>,
     pub(crate) docs: Vec<Document>,
@@ -289,7 +293,7 @@ pub struct KladdApp {
     dialog: Option<Receiver<DialogResult>>,
     pending_close: Option<PendingClose>,
     pending_docx: Option<PendingDocx>,
-    autosave: crate::autosave::Autosave,
+    pub(crate) autosave: crate::autosave::Autosave,
     history: Option<crate::history_ui::Dialog>,
     templates: Option<crate::templates_ui::Dialog>,
     /// Dialogen *Ny presentation* (vald färgvariant).
@@ -446,6 +450,7 @@ impl KladdApp {
         crate::timing::mark("återställning kontrollerad");
         let mut app = Self {
             tabs_state: Default::default(),
+            conflict: None,
             recovery,
             recovery_prompt: crate::recovery::Prompt::new(orphans),
             docs: Vec::new(),
@@ -1015,7 +1020,7 @@ impl KladdApp {
     }
 
     /// Efter varje lyckad sparning av flikens egen fil: minns filens stämpel och lagrar en version.
-    fn after_save(&mut self, idx: usize, path: &Path) {
+    pub(crate) fn after_save(&mut self, idx: usize, path: &Path) {
         let Some(doc) = self.docs.get(idx) else { return };
         // Filen läses om en gång: bytes går både till historiken och till kontrollsumman mot extern ändring.
         // Gäller också presentationer (`save_to` skriver zip-filen, som läses här).
@@ -1078,6 +1083,21 @@ impl KladdApp {
                 return;
             }
             Action::Close => return,
+            Action::Copy(ts) => {
+                let (tx,rx)=channel();
+                self.dialog=Some(rx);
+                let ctx=ctx.clone();
+                let source=dlg.path;
+                std::thread::spawn(move || {
+                    let stem=source.file_stem().unwrap_or_default().to_string_lossy();
+                    let ext=crate::doc::ext_of(&source);
+                    let dest=rfd::FileDialog::new().set_title(t("Spara version som…"))
+                        .set_file_name(format!("{stem}-{ts}.{ext}")).save_file();
+                    let _=tx.send(DialogResult::HistoryCopy{source,ts,dest});
+                    ctx.request_repaint();
+                });
+                return;
+            }
             Action::Restore(ts) => (ts, true),
             Action::OpenNew(ts) => (ts, false),
         };
@@ -1119,6 +1139,11 @@ impl KladdApp {
         then_close: bool,
         exit: bool,
     ) {
+        if self.guard_save(idx,path,then_close,exit) { return; }
+        self.write_confirmed(ctx,idx,path,then_close,exit);
+    }
+
+    fn write_confirmed(&mut self,ctx:&egui::Context,idx:usize,path:&Path,then_close:bool,exit:bool){
         let doc = &mut self.docs[idx];
         let was_md = doc.is_markdown();
         let export = doc.is_export_target(path);
@@ -1481,6 +1506,21 @@ impl KladdApp {
         };
         self.dialog = None;
         match result {
+            DialogResult::HistoryCopy { source, ts, dest } => {
+                if let Some(path) = dest {
+                    if path.canonicalize().unwrap_or_else(|_|path.clone()) == source
+                        || !crate::doc::ext_of(&path).eq_ignore_ascii_case(&crate::doc::ext_of(&source)) {
+                        self.notify(ctx, t("Välj ett nytt namn med samma filändelse."),true);
+                    } else {
+                        let result = crate::history::read(&crate::history::root(),&source,ts)
+                            .and_then(|b|crate::doc::write_atomic(&path,&b));
+                        match result {
+                            Ok(()) => self.open_path(ctx,&path),
+                            Err(e) => self.notify(ctx,e.to_string(),true),
+                        }
+                    }
+                }
+            }
             DialogResult::Open(files) => {
                 for f in files {
                     self.open_path(ctx, &f);
@@ -1675,7 +1715,7 @@ impl KladdApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.pending_close.is_some() || self.history.is_some() || self.templates.is_some() || self.pending_docx.is_some() || self.pending_password.is_some() || self.print.is_open() || self.wv.page_dlg.is_some() || self.wv.hf_dlg.is_some() || self.docs.get(self.active).and_then(|d| d.pdfv.as_ref()).is_some_and(|t| t.dialog_open()) {
+        if self.conflict.is_some() || self.pending_close.is_some() || self.history.is_some() || self.templates.is_some() || self.pending_docx.is_some() || self.pending_password.is_some() || self.print.is_open() || self.wv.page_dlg.is_some() || self.wv.hf_dlg.is_some() || self.docs.get(self.active).and_then(|d| d.pdfv.as_ref()).is_some_and(|t| t.dialog_open()) {
             return;
         }
         // Vim först: den tar sina tangenter (även Ctrl+O i normalläget) före Kladds genvägar.
@@ -3245,19 +3285,18 @@ impl KladdApp {
             crate::recovery::Choice::Discard => prompt.items.iter().for_each(|(f, _)| f.discard()),
             crate::recovery::Choice::Restore => {
                 let mut restored = 0;
-                let mut excel_failed = false;
+                let mut failed = false;
                 for (found, checked) in &prompt.items {
                     if !*checked {
                         continue;
                     }
                     self.untitled_counter += 1;
-                    let doc = found.into_document(self.next_id, self.untitled_counter);
-                    if found.snap.excel && doc.excel.is_none() {
-                        // Behåll säkerhetskopian om arbetsboken inte kunde läsas.
+                    let Some(doc) = found.try_restore(ctx,self.next_id,self.untitled_counter) else {
+                        // Lämna trasiga eller oläsliga kopior kvar för ett nytt försök.
                         self.untitled_counter -= 1;
-                        excel_failed = true;
+                        failed = true;
                         continue;
-                    }
+                    };
                     self.next_id += 1;
                     if doc.path.is_some() {
                         self.untitled_counter -= 1;
@@ -3270,8 +3309,8 @@ impl KladdApp {
                 self.focus_editor = true;
                 // Den återställda texten ska hamna i en ny säkerhetskopia utan att vänta.
                 self.recovery.write_soon();
-                if excel_failed {
-                    self.notify(ctx, t("Arbetsboken kunde inte återställas."), true);
+                if failed {
+                    self.notify(ctx, t("En säkerhetskopia kunde inte läsas och finns kvar på disk."), true);
                     return;
                 }
                 self.notify(ctx, if restored == 1 { t("Återställde 1 osparad flik").to_owned() } else { tf!("Återställde {n} osparade flikar", n = restored) }, false);
@@ -3470,7 +3509,10 @@ impl KladdApp {
             Ok(true)
         })();
         match result {
-            Ok(true) => self.notify(ctx, tf!("Läste om {name}", name = name), false),
+            Ok(true) => {
+                self.autosave.record_stamp_with(doc.id,&path,Some(tab.view.bytes()));
+                self.notify(ctx, tf!("Läste om {name}", name = name), false);
+            }
             Ok(false) if manual => self.notify(ctx, tf!("{name} är oförändrad", name = name), false),
             Ok(false) => {}
             Err(e) => self.notify(ctx, tf!("{name} kunde inte läsas om: {e}", name = name, e = e), true),
@@ -3661,6 +3703,13 @@ impl KladdApp {
 
     /// Sparar PDF-flikens ändringar (sidordning, anteckningar) över originalfilen, atomiskt.
     fn pdf_save(&mut self, ctx: &egui::Context, idx: usize, then_close: bool, exit: bool) {
+        let Some(doc) = self.docs.get(idx) else {return};
+        if doc.pdfv.as_ref().is_some_and(|tab|tab.unsaved()) && let Some(path)=doc.path.clone()
+            && self.guard_save(idx,&path,then_close,exit) {return}
+        self.pdf_save_confirmed(ctx,idx,then_close,exit);
+    }
+
+    fn pdf_save_confirmed(&mut self, ctx: &egui::Context, idx: usize, then_close: bool, exit: bool) {
         let Some(doc) = self.docs.get_mut(idx) else { return };
         let (Some(tab), Some(path)) = (doc.pdfv.as_deref_mut(), doc.path.clone()) else { return };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -3685,6 +3734,7 @@ impl KladdApp {
         tab.password = None;
         tab.stamp = pdfui::file_stamp(&path);
         doc.dirty = false;
+        self.after_save(idx, &path);
         if then_close {
             self.close_tab_now(idx);
         } else if idx == self.active {
@@ -4180,6 +4230,7 @@ impl eframe::App for KladdApp {
         self.pptx_overlays(&ctx, &p);
         self.autocorrect_dialog(&ctx);
         self.close_dialog(&ctx, &p);
+        self.conflict_dialog(&ctx);
         self.recovery_dialog(&ctx, &p);
         self.update.dialogs(&ctx, &p, &mut self.settings);
         self.update_outs(&ctx);

@@ -339,6 +339,10 @@ jobs:
           if-no-files-found: error
 
   release:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     needs: [meta, deb, appimage, windows, macos]
     if: github.ref_type == 'tag' || inputs.publish
     runs-on: ubuntu-22.04
@@ -349,6 +353,12 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Signera byggbevis för paketen
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: 'artifacts/*'
 
       - name: Skapa release
         env:

@@ -6,6 +6,7 @@
 //! versionsjämförelse, tolkning av utgåvan, val av fil och tidsspärr, är rena funktioner med tester.
 
 use std::cmp::Ordering;
+use sha2::{Digest,Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -114,6 +115,8 @@ pub struct Asset {
     #[serde(default)]
     pub size: u64,
     pub browser_download_url: String,
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -297,6 +300,7 @@ fn download_inner(asset: &Asset, part: &Path, prog: &Progress) -> Result<(), Str
     let mut file = std::fs::File::create(part).map_err(|e| tf!("kunde inte skapa {path}: {e}", path = part.display(), e = e))?;
     let mut buf = vec![0u8; 64 * 1024];
     let mut written = 0u64;
+    let mut hash=Sha256::new();
     loop {
         if prog.cancel.load(AtomicOrdering::Relaxed) {
             return Err("avbruten".into());
@@ -306,6 +310,7 @@ fn download_inner(asset: &Asset, part: &Path, prog: &Progress) -> Result<(), Str
             break;
         }
         file.write_all(&buf[..n]).map_err(|e| tf!("kunde inte skriva filen: {e}", e = e))?;
+        hash.update(&buf[..n]);
         written += n as u64;
         prog.done.store(written, AtomicOrdering::Relaxed);
     }
@@ -313,7 +318,24 @@ fn download_inner(asset: &Asset, part: &Path, prog: &Progress) -> Result<(), Str
     if asset.size > 0 && written != asset.size {
         return Err(tf!("filen blev {written} byte men skulle vara {size}", written = written, size = asset.size));
     }
+    verify_digest(asset.digest.as_deref(),hash)
+}
+
+fn verify_digest(expected:Option<&str>,hash:Sha256)->Result<(),String>{
+    use std::fmt::Write;
+    let mut computed = String::from("sha256:");
+    for byte in hash.finalize() { let _ = write!(computed, "{byte:02x}"); }
+    if !expected.is_some_and(|d| d.eq_ignore_ascii_case(&computed)){
+        return Err(t("Uppdateringens SHA-256 saknas eller stämmer inte.").into());
+    }
     Ok(())
+}
+
+#[test]
+fn update_checksum_required(){
+    assert!(verify_digest(None,Sha256::new()).is_err());
+    assert!(verify_digest(Some("sha256:0"),Sha256::new()).is_err());
+    assert!(verify_digest(Some("sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),Sha256::new()).is_ok());
 }
 
 /// Byter ut den körande AppImage-filen mot den nyhämtade `new` (som får körrättighet).
@@ -876,7 +898,7 @@ mod tests {
     #[test]
     fn missing_assets_give_none() {
         assert!(pick_asset(&[], Target::Windows, "1.10.0", "x86_64").is_none());
-        let only_deb = [Asset { name: "kladd.deb".into(), size: 1, browser_download_url: "https://x".into() }];
+        let only_deb = [Asset { digest: None, name: "kladd.deb".into(), size: 1, browser_download_url: "https://x".into() }];
         assert!(pick_asset(&only_deb, Target::Windows, "1.10.0", "x86_64").is_none());
         assert!(pick_asset(&only_deb, Target::Deb, "1.10.0", "aarch64").is_some());
     }
