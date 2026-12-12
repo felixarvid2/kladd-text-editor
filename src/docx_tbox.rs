@@ -20,8 +20,9 @@
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
+use crate::docx::{local, rel_names};
 use crate::word::anchor::{Anchor, HRel, Pos, VRel, Wrap};
-use crate::word::pbox::{Border, Borders, Frame, FrameX, LineStyle, PPr};
+use crate::word::pbox::{Border, Borders, Frame, FrameX, LineStyle, PPr, attrs};
 
 pub const OPEN: &str = "<!--k:tb ";
 pub const CLOSE: &str = "<!--k:/tb-->";
@@ -77,20 +78,6 @@ pub fn open_tag_head(n: usize, h: &Head) -> String {
     s
 }
 
-/// `nyckel="värde"`-par ur en attributsträng.
-fn kv_pairs(s: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = s.trim();
-    while let Some(eq) = rest.find("=\"") {
-        let key = rest[..eq].trim().to_owned();
-        let after = &rest[eq + 2..];
-        let Some(end) = after.find('"') else { break };
-        out.push((key, after[..end].to_owned()));
-        rest = after[end + 1..].trim_start();
-    }
-    out
-}
-
 /// Numret och måtten/läget ur en öppningsrad.
 pub fn parse_head(t: &str) -> Option<(usize, Head)> {
     let body = t.trim().strip_prefix(OPEN)?.strip_suffix("-->")?.trim();
@@ -99,7 +86,7 @@ pub fn parse_head(t: &str) -> Option<(usize, Head)> {
         None => (body, ""),
     };
     let n: usize = n.parse().ok()?;
-    let kv = kv_pairs(rest);
+    let kv = attrs(rest);
     let get = |k: &str| kv.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
     let f = |k: &str| get(k).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
     Some((n, Head { w: f("w"), h: f("h"), anchor: Anchor::from_attrs(&get) }))
@@ -114,13 +101,6 @@ pub fn parse_open(t: &str) -> Option<usize> {
 pub fn is_mark(t: &str) -> bool {
     let t = t.trim();
     t == CLOSE || parse_open(t).is_some()
-}
-
-fn local(name: &[u8]) -> &[u8] {
-    match name.iter().rposition(|&b| b == b':') {
-        Some(i) => &name[i + 1..],
-        None => name,
-    }
 }
 
 fn attr(e: &BytesStart<'_>, name: &[u8]) -> Option<String> {
@@ -436,16 +416,7 @@ fn place_new_run(mut x: String, head: &Head) -> String {
         x = set_cx_cy(&x, "<a:ext ", emu(head.w), emu(head.h));
     }
     let Some(a) = head.anchor else { return x };
-    let hrel = match a.hrel {
-        HRel::Column => "column",
-        HRel::Margin => "margin",
-        HRel::Page => "page",
-    };
-    let vrel = match a.vrel {
-        VRel::Paragraph => "paragraph",
-        VRel::Margin => "margin",
-        VRel::Page => "page",
-    };
+    let (hrel, vrel) = rel_names(&a);
     x = set_position(&x, "positionH", hrel, a.h, ["left", "center", "right"]);
     x = set_position(&x, "positionV", vrel, a.v, ["top", "center", "bottom"]);
     let (wrap, behind) = match a.wrap {

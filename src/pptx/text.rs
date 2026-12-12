@@ -198,6 +198,16 @@ pub struct Para {
     pub end_style: RunStyle,
 }
 
+impl Para {
+    /// Nästa tabbstopp efter `abs` (från rutans vänsterkant); utan stopp gäller standardtabben.
+    fn next_tab(&self, abs: f32) -> f32 {
+        self.tabs.iter().copied().find(|&t| t > abs + 0.01).unwrap_or_else(|| {
+            let tab = self.def_tab.max(1.0);
+            ((abs / tab).floor() + 1.0) * tab
+        })
+    }
+}
+
 impl Default for Para {
     fn default() -> Self {
         Para {
@@ -687,10 +697,7 @@ fn layout_impl(frame: &Frame, w: f32, h: f32, book: &FontBook, mut carets: Optio
                 let cw = if c.kind == Kind::Tab {
                     // Nästa tabbstopp från rutans vänsterkant.
                     let abs = start_x + x;
-                    let next = p.tabs.iter().copied().find(|&t| t > abs + 0.01).unwrap_or_else(|| {
-                        let tab = p.def_tab.max(1.0);
-                        ((abs / tab).floor() + 1.0) * tab
-                    });
+                    let next = p.next_tab(abs);
                     next - abs
                 } else {
                     c.width
@@ -728,10 +735,7 @@ fn layout_impl(frame: &Frame, w: f32, h: f32, book: &FontBook, mut carets: Optio
             for c in &cls[i..k] {
                 if c.kind == Kind::Tab {
                     let abs = start_x + xx;
-                    let next = p.tabs.iter().copied().find(|&t| t > abs + 0.01).unwrap_or_else(|| {
-                        let tab = p.def_tab.max(1.0);
-                        ((abs / tab).floor() + 1.0) * tab
-                    });
+                    let next = p.next_tab(abs);
                     xx += next - abs;
                 } else {
                     xx += c.width;
@@ -902,10 +906,7 @@ fn layout_impl(frame: &Frame, w: f32, h: f32, book: &FontBook, mut carets: Optio
                 let cw = match c.kind {
                     Kind::Tab => {
                         let abs = xx - col_x;
-                        let next = p.tabs.iter().copied().find(|&t| t > abs + 0.01).unwrap_or_else(|| {
-                            let tab = p.def_tab.max(1.0);
-                            ((abs / tab).floor() + 1.0) * tab
-                        });
+                        let next = p.next_tab(abs);
                         next - abs
                     }
                     Kind::Space => c.width + extra_per_space,
@@ -973,10 +974,7 @@ fn layout_impl(frame: &Frame, w: f32, h: f32, book: &FontBook, mut carets: Optio
             let cw = match c.kind {
                 Kind::Tab => {
                     let abs = xx - col_x;
-                    let next = p.tabs.iter().copied().find(|&t| t > abs + 0.01).unwrap_or_else(|| {
-                        let tab = p.def_tab.max(1.0);
-                        ((abs / tab).floor() + 1.0) * tab
-                    });
+                    let next = p.next_tab(abs);
                     next - abs
                 }
                 Kind::Space => c.width + extra_per_space,

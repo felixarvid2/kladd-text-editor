@@ -13,13 +13,15 @@
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 
-use pulldown_cmark::{CowStr, Event as MdEvent, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CowStr, Event as MdEvent, Options, Parser, Tag, TagEnd};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
 use crate::docx_runs;
+use crate::docx_styles::element_end;
 use crate::docx_tbox;
 use crate::review::{self, CommentRec, RevKind, RevRec};
+use crate::pdf_write::heading_num;
 use crate::word::sections;
 use crate::style::titles::{self, TitleKind};
 use crate::style::{self, Align, DocDefaults, SpanStyle};
@@ -278,7 +280,7 @@ impl Package<'_> {
     }
 }
 
-fn local(name: &[u8]) -> &[u8] {
+pub(crate) fn local(name: &[u8]) -> &[u8] {
     match name.iter().rposition(|&b| b == b':') {
         Some(i) => &name[i + 1..],
         None => name,
@@ -304,7 +306,7 @@ fn on_off(e: &BytesStart<'_>) -> bool {
     !matches!(attr(e, b"val").as_deref(), Some("0" | "false" | "off" | "none"))
 }
 
-fn text_of(ev: &Event<'_>) -> String {
+pub(crate) fn text_of(ev: &Event<'_>) -> String {
     match ev {
         Event::Text(t) => t.xml10_content().map(|c| c.into_owned()).unwrap_or_default(),
         Event::CData(t) => String::from_utf8_lossy(t).into_owned(),
@@ -1824,6 +1826,52 @@ struct Drawing {
     tx: Option<(usize, usize)>,
 }
 
+/// `relativeFrom`-namnen (vågrätt, lodrätt) för ett ankares läge.
+pub(crate) fn rel_names(a: &Anchor) -> (&'static str, &'static str) {
+    (
+        match a.hrel {
+            HRel::Column => "column",
+            HRel::Margin => "margin",
+            HRel::Page => "page",
+        },
+        match a.vrel {
+            VRel::Paragraph => "paragraph",
+            VRel::Margin => "margin",
+            VRel::Page => "page",
+        },
+    )
+}
+
+impl Drawing {
+    /// Läget i en förankrad bild: `wp:positionH`/`positionV` (vad de är relativa mot) och `wp:align`/`wp:posOffset`.
+    fn pos_start(&mut self, name: &[u8], e: &BytesStart, empty: bool) {
+        match name {
+            b"positionH" => {
+                self.pos.rel = attr(e, b"relativeFrom").unwrap_or_default();
+                self.in_pos = if empty { 0 } else { 1 };
+            }
+            b"positionV" => {
+                self.pos.rel_v = attr(e, b"relativeFrom").unwrap_or_default();
+                self.in_pos = if empty { 0 } else { 2 };
+            }
+            b"align" if self.in_pos != 0 && !empty => self.text_of = 1,
+            b"posOffset" if self.in_pos != 0 && !empty => self.text_of = 2,
+            _ => {}
+        }
+    }
+
+    /// Texten i `wp:align` eller `wp:posOffset` hamnar i vågrätt eller lodrätt läge.
+    fn pos_text(&mut self, t: &str) {
+        let v = self.in_pos == 2;
+        match (self.text_of, v) {
+            (1, false) => self.pos.align = Some(t.trim().to_ascii_lowercase()),
+            (1, true) => self.pos.align_v = Some(t.trim().to_ascii_lowercase()),
+            (_, false) => self.pos.off = t.trim().parse().ok(),
+            (_, true) => self.pos.off_v = t.trim().parse().ok(),
+        }
+    }
+}
+
 /// Läser storlek och läge ur `style` på en VML-form (`width:72pt;margin-left:10pt;position:absolute …`).
 fn vml_style(style: &str, d: &mut Drawing) {
     let get = |k: &str| {
@@ -1970,25 +2018,6 @@ fn raw_para(text: String, origin: usize) -> Para {
 /// Platshållare för avsnittsraden n; fylls i när alla avsnitts egenskaper lästs.
 fn section_placeholder(n: usize) -> String {
     format!("\u{E010}{n}\u{E011}")
-}
-
-fn element_end(xml: &str, from: usize) -> Option<usize> {
-    let mut r = Reader::from_str(&xml[from..]);
-    let mut depth = 0usize;
-    loop {
-        match r.read_event().ok()? {
-            Event::Start(_) => depth += 1,
-            Event::End(_) => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(from + r.buffer_position() as usize);
-                }
-            }
-            Event::Empty(_) if depth == 0 => return Some(from + r.buffer_position() as usize),
-            Event::Eof => return None,
-            _ => {}
-        }
-    }
 }
 
 /// Antal fältstarter minus fältslut i en bit XML.
@@ -2332,16 +2361,7 @@ fn parse_body(
                                 d.crop = Some(c);
                             }
                         }
-                        b"positionH" => {
-                            d.pos.rel = attr(e, b"relativeFrom").unwrap_or_default();
-                            d.in_pos = if empty { 0 } else { 1 };
-                        }
-                        b"positionV" => {
-                            d.pos.rel_v = attr(e, b"relativeFrom").unwrap_or_default();
-                            d.in_pos = if empty { 0 } else { 2 };
-                        }
-                        b"align" if d.in_pos != 0 && !empty => d.text_of = 1,
-                        b"posOffset" if d.in_pos != 0 && !empty => d.text_of = 2,
+                        b"positionH" | b"positionV" | b"align" | b"posOffset" => d.pos_start(&name, e, empty),
                         _ => {}
                     }
                     continue;
@@ -2958,13 +2978,7 @@ fn parse_body(
             Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) => {
                 if let Some(d) = drawing.as_mut().filter(|d| d.text_of != 0) {
                     let t = text_of(&ev);
-                    let v = d.in_pos == 2;
-                    match (d.text_of, v) {
-                        (1, false) => d.pos.align = Some(t.trim().to_ascii_lowercase()),
-                        (1, true) => d.pos.align_v = Some(t.trim().to_ascii_lowercase()),
-                        (_, false) => d.pos.off = t.trim().parse().ok(),
-                        (_, true) => d.pos.off_v = t.trim().parse().ok(),
-                    }
+                    d.pos_text(&t);
                 } else if skip == 0 && in_t && !hidden(&field_depth) {
                     let t = text_of(&ev).replace(['\n', '\r'], " ");
                     if !t.is_empty() {
@@ -3034,7 +3048,7 @@ pub(crate) fn wrap(text: &str, marker: &str) -> String {
 }
 
 /// Omger texten med en HTML-tagg; mellanslag i kanterna stannar utanför, som i [`wrap`].
-fn wrap_tag(text: &str, open: &str, close: &str) -> String {
+pub(crate) fn wrap_tag(text: &str, open: &str, close: &str) -> String {
     let start = text.len() - text.trim_start().len();
     let end = text.trim_end().len();
     if start >= end {
@@ -3481,7 +3495,7 @@ fn to_markdown_units(blocks: &[Block], numbering: &Numbering, text_w: Option<f64
 
 /// Byter öppen `<div>`: stänger den förra och öppnar en ny, och lämnar `out` redo för nästa block
 /// (avslutad med tom rad).
-fn set_align(out: &mut String, cur: &mut Align, new: Align) {
+pub(crate) fn set_align(out: &mut String, cur: &mut Align, new: Align) {
     if *cur == new {
         return;
     }
@@ -3502,7 +3516,7 @@ fn set_align(out: &mut String, cur: &mut Align, new: Align) {
 
 // ============================================================== skrivning
 
-fn xml_escape(s: &str, out: &mut String) {
+pub(crate) fn xml_escape(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -3842,16 +3856,7 @@ impl<'a> Writer<'a> {
                     Pos::Center => format!("<wp:align>{}</wp:align>", names[1]),
                     Pos::End => format!("<wp:align>{}</wp:align>", names[2]),
                 };
-                let hrel = match a.hrel {
-                    HRel::Column => "column",
-                    HRel::Margin => "margin",
-                    HRel::Page => "page",
-                };
-                let vrel = match a.vrel {
-                    VRel::Paragraph => "paragraph",
-                    VRel::Margin => "margin",
-                    VRel::Page => "page",
-                };
+                let (hrel, vrel) = rel_names(&a);
                 let wrap = match a.wrap {
                     Wrap::Square => r#"<wp:wrapSquare wrapText="bothSides"/>"#,
                     Wrap::TopBottom => "<wp:wrapTopAndBottom/>",
@@ -4405,17 +4410,6 @@ fn toc_unit_key(key: &str, md: &str, heads: &mut Option<Vec<crate::word::nav::He
         (e.level, e.text.trim()).hash(&mut h);
     }
     format!("{key}\u{1}{:016x}", h.finish())
-}
-
-fn heading_num(level: HeadingLevel) -> u8 {
-    match level {
-        HeadingLevel::H1 => 1,
-        HeadingLevel::H2 => 2,
-        HeadingLevel::H3 => 3,
-        HeadingLevel::H4 => 4,
-        HeadingLevel::H5 => 5,
-        HeadingLevel::H6 => 6,
-    }
 }
 
 fn body_from_markdown<'a>(md: &str, resolve: &dyn Fn(&str) -> Option<Image>, ctx: Ctx<'a>) -> Writer<'a> {
@@ -7447,14 +7441,6 @@ mod tests {
         assert_eq!(back.markdown, "<u>ett</u> två <u>tre</u>\n");
     }
 
-    /// Läser en del som text ur ett skrivet dokument.
-    fn part_text(bytes: &[u8], name: &str) -> String {
-        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        let mut out = String::new();
-        std::io::Read::read_to_string(&mut z.by_name(name).unwrap(), &mut out).unwrap();
-        out
-    }
-
     const STYLED: &str = "<!-- kladd: font-family: \"Times New Roman\"; font-size: 12pt -->
 
 <div align=\"center\">
@@ -8769,6 +8755,15 @@ mod manual {
         assert_eq!(crate::docx::touch_core("<cp:coreProperties/>", "x"), None);
     }
 
+}
+
+/// Läser en del som text ur ett skrivet dokument.
+#[cfg(test)]
+fn part_text(bytes: &[u8], name: &str) -> String {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut z.by_name(name).unwrap(), &mut out).unwrap();
+    out
 }
 
 #[cfg(test)]

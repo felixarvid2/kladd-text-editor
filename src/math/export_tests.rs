@@ -3,14 +3,9 @@
 
 use std::io::{Cursor, Read};
 
-const MD: &str = "Inline $x^2+\\frac{a}{b}$ här.\n\n$$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$\n\nSlut.\n";
+use crate::odt::part;
 
-fn part(bytes: &[u8], name: &str) -> String {
-    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut s = String::new();
-    z.by_name(name).unwrap().read_to_string(&mut s).unwrap();
-    s
-}
+const MD: &str = "Inline $x^2+\\frac{a}{b}$ här.\n\n$$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$\n\nSlut.\n";
 
 #[test]
 fn docx_writes_omml_and_reads_latex_back() {

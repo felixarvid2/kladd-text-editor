@@ -26,13 +26,6 @@ fn patch_part(bytes: &[u8], part: &str, f: impl Fn(&str) -> String) -> Vec<u8> {
     out.into_inner()
 }
 
-fn part_text(bytes: &[u8], name: &str) -> String {
-    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut z.by_name(name).unwrap(), &mut out).unwrap();
-    out
-}
-
 fn has_part(bytes: &[u8], name: &str) -> bool {
     zip::ZipArchive::new(Cursor::new(bytes)).unwrap().file_names().any(|n| n == name)
 }

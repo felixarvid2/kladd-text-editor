@@ -8,7 +8,7 @@
 //! på en egen fixtur ingår i vanliga `cargo test`.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -16,40 +16,9 @@ use super::edit::Session;
 use super::edit_ops::{self, Xf};
 use super::edit_tests::validate;
 use super::Deck;
-
-/// Enkel seedad slumpgenerator (xorshift64*).
-pub struct Rng(u64);
-
-impl Rng {
-    pub fn new(seed: u64) -> Rng {
-        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
-    }
-    pub fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
-        self.0 = x;
-        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
-    }
-    pub fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
-    }
-}
+use crate::word_fuzz_tests::{read_zip, vm_hwm_kb, Rng};
 
 const EXTREMA: &[&str] = &["0", "-1", "1", "2147483647", "-2147483648", "4294967296", "99999999999999999999", "-9223372036854775808", "1e308", "NaN", "", "-0", "100000000"];
-
-fn read_zip(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
-    let mut out = Vec::new();
-    for i in 0..z.len() {
-        let Ok(mut f) = z.by_index(i) else { continue };
-        let mut b = Vec::new();
-        let _ = f.read_to_end(&mut b);
-        out.push((f.name().to_owned(), b));
-    }
-    Some(out)
-}
 
 fn write_zip(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -321,13 +290,6 @@ pub fn mutate(r: &mut Rng, orig: &[u8]) -> Vec<u8> {
 
 /// Panikplats och meddelande, fångade av en panikkrok under körningen.
 static PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn vm_hwm_kb() -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM:")).and_then(|l| l.split_whitespace().nth(1).and_then(|v| v.parse().ok())))
-        .unwrap_or(0)
-}
 
 /// Kör alla steg på en (muterad) presentation. `Err` = ett fel som provet ska rapportera.
 pub fn exercise(bytes: Vec<u8>) -> Result<(), String> {

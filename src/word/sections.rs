@@ -249,7 +249,7 @@ pub fn index_at(secs: &[Section], byte: usize) -> usize {
 // ------------------------------------------------------------------ redigering
 
 /// Sätter in `line` som ett eget stycke vid `at` (tomma rader runt om). Markören hamnar efter den.
-fn insert_line(text: &str, at: usize, line: &str) -> Edit {
+pub(super) fn insert_line(text: &str, at: usize, line: &str) -> Edit {
     let mut at = at.min(text.len());
     while !text.is_char_boundary(at) {
         at -= 1;

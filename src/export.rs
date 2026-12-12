@@ -24,6 +24,7 @@ use pulldown_cmark::{html::push_html, Alignment, CowStr, Event, HeadingLevel, Op
 use crate::docx::{Image, Written};
 use crate::style::DocDefaults;
 use crate::word::markup;
+use crate::word::tablefmt::num;
 
 /// Platshållare för innehållsförteckningen medan texten byggs.
 /// Platshållare för en innehållsförteckning (`<!--kladd-toc:MIN:MAX-->`), ersatt när rubrikerna är kända.
@@ -1333,11 +1334,6 @@ fn font_stack(name: &str) -> String {
     } else {
         format!("{q}, Carlito, Arial, \"Liberation Sans\", Helvetica, sans-serif")
     }
-}
-
-fn num(v: f32) -> String {
-    let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// Gemensam formatmall: rubriker, citat, kod och tabeller som i Kladds dokumentvy och Word.

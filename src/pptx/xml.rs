@@ -10,6 +10,8 @@
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
+use crate::docx::text_of;
+
 /// Ett element med normaliserat namn (`prefix:lokalt`), attribut, barn och text.
 #[derive(Clone, Debug, Default)]
 pub struct Node {
@@ -172,27 +174,6 @@ fn attr_value(a: &quick_xml::events::attributes::Attribute<'_>) -> String {
     a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
         .map(|v| v.into_owned())
         .unwrap_or_else(|_| String::from_utf8_lossy(&a.value).into_owned())
-}
-
-fn text_of(ev: &Event<'_>) -> String {
-    match ev {
-        Event::Text(t) => t.xml10_content().map(|c| c.into_owned()).unwrap_or_default(),
-        Event::CData(t) => String::from_utf8_lossy(t).into_owned(),
-        Event::GeneralRef(r) => {
-            if let Ok(Some(c)) = r.resolve_char_ref() {
-                return c.to_string();
-            }
-            match r.decode().as_deref() {
-                Ok("amp") => "&".into(),
-                Ok("lt") => "<".into(),
-                Ok("gt") => ">".into(),
-                Ok("quot") => "\"".into(),
-                Ok("apos") => "'".into(),
-                _ => String::new(),
-            }
-        }
-        _ => String::new(),
-    }
 }
 
 fn open(e: &BytesStart<'_>, scopes: &mut Vec<Scope>) -> Node {

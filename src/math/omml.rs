@@ -6,6 +6,7 @@ use quick_xml::events::{BytesStart, Event};
 use super::ast::*;
 use super::latex;
 use super::parse;
+use crate::docx::text_of;
 
 pub const NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 
@@ -400,27 +401,6 @@ fn start_of(e: &BytesStart<'_>) -> X {
         })
         .collect();
     X { pre, name, attrs, kids: Vec::new(), text: String::new() }
-}
-
-fn text_of(ev: &Event<'_>) -> String {
-    match ev {
-        Event::Text(t) => t.xml10_content().map(|c| c.into_owned()).unwrap_or_default(),
-        Event::CData(t) => String::from_utf8_lossy(t).into_owned(),
-        Event::GeneralRef(r) => {
-            if let Ok(Some(c)) = r.resolve_char_ref() {
-                return c.to_string();
-            }
-            match r.decode().as_deref() {
-                Ok("amp") => "&".into(),
-                Ok("lt") => "<".into(),
-                Ok("gt") => ">".into(),
-                Ok("quot") => "\"".into(),
-                Ok("apos") => "'".into(),
-                _ => String::new(),
-            }
-        }
-        _ => String::new(),
-    }
 }
 
 fn parse_xml(s: &str) -> Option<X> {

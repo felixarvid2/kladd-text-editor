@@ -149,7 +149,7 @@ fn sub_document(st: &State<'_, '_>, id: u16) -> Option<Vec<Block>> {
     any.then_some(blocks)
 }
 
-fn attr(b: &mut Builder, a: u8, on: bool) {
+pub(super) fn attr(b: &mut Builder, a: u8, on: bool) {
     if a <= 4 {
         b.relative_size(a, on);
         return;

@@ -520,6 +520,7 @@ pub(super) fn anchored_ids(body: &str) -> HashSet<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::odt::part;
 
     const DOC: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t xml:space="preserve">Hej </w:t></w:r><w:ins w:id="1" w:author="Ada" w:date="2026-05-01T10:00:00Z"><w:r><w:t>snälla </w:t></w:r></w:ins><w:commentRangeStart w:id="0"/><w:commentRangeStart w:id="1"/><w:r><w:t>världen</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:commentRangeEnd w:id="1"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="1"/></w:r><w:del w:id="2" w:author="Bo" w:date="2026-05-02T10:00:00Z"><w:r><w:delText xml:space="preserve"> idag</w:delText></w:r></w:del><w:r><w:t>.</w:t></w:r></w:p></w:body></w:document>"#;
     const COMMENTS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:comment w:id="0" w:author="Ada" w:date="2026-05-01T11:00:00Z" w:initials="A"><w:p w14:paraId="00000010"><w:r><w:annotationRef/></w:r><w:r><w:t>Skriv om</w:t></w:r></w:p></w:comment><w:comment w:id="1" w:author="Bo" w:date="2026-05-01T12:00:00Z" w:initials="B"><w:p w14:paraId="00000020"><w:r><w:t>Klart</w:t></w:r></w:p></w:comment></w:comments>"#;
@@ -543,13 +544,6 @@ mod tests {
             ("word/commentsExtended.xml".into(), EXT.as_bytes().to_vec()),
         ])
         .unwrap()
-    }
-
-    fn part(bytes: &[u8], name: &str) -> String {
-        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        let mut s = String::new();
-        z.by_name(name).unwrap().read_to_string(&mut s).unwrap();
-        s
     }
 
     fn has_part(bytes: &[u8], name: &str) -> bool {

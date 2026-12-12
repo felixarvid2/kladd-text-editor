@@ -235,7 +235,7 @@ impl Default for TableFmt {
 
 pub const COMMENT_KEY: &str = "kladd-tabell:";
 
-fn num(v: f32) -> String {
+pub(crate) fn num(v: f32) -> String {
     let s = format!("{v:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_owned()
 }

@@ -387,16 +387,7 @@ fn read_part(
                                 vml_style(&st, d);
                             }
                         }
-                        b"positionH" => {
-                            d.pos.rel = attr(e, b"relativeFrom").unwrap_or_default();
-                            d.in_pos = if empty { 0 } else { 1 };
-                        }
-                        b"positionV" => {
-                            d.pos.rel_v = attr(e, b"relativeFrom").unwrap_or_default();
-                            d.in_pos = if empty { 0 } else { 2 };
-                        }
-                        b"align" if d.in_pos != 0 && !empty => d.text_of = 1,
-                        b"posOffset" if d.in_pos != 0 && !empty => d.text_of = 2,
+                        b"positionH" | b"positionV" | b"align" | b"posOffset" => d.pos_start(&name, e, empty),
                         _ => {}
                     }
                     continue;
@@ -624,13 +615,7 @@ fn read_part(
             Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) => {
                 if let Some(d) = drawing.as_mut().filter(|d| d.text_of != 0) {
                     let t = text_of(&ev);
-                    let v = d.in_pos == 2;
-                    match (d.text_of, v) {
-                        (1, false) => d.pos.align = Some(t.trim().to_ascii_lowercase()),
-                        (1, true) => d.pos.align_v = Some(t.trim().to_ascii_lowercase()),
-                        (_, false) => d.pos.off = t.trim().parse().ok(),
-                        (_, true) => d.pos.off_v = t.trim().parse().ok(),
-                    }
+                    d.pos_text(&t);
                     continue;
                 }
                 if skip > 0 {

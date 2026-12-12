@@ -895,17 +895,17 @@ impl Carets {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main""#;
 
-    fn model(body: &str) -> (TextModel, edit_xml::XDoc) {
+    pub(crate) fn model(body: &str) -> (TextModel, edit_xml::XDoc) {
         let doc = edit_xml::parse(format!("<p:sp {NS}><p:txBody><a:bodyPr/><a:lstStyle/>{body}</p:txBody></p:sp>").as_bytes()).unwrap();
         (TextModel::from_body(doc.root.child("p:txBody"), &doc.root_scope(), "a"), doc)
     }
 
-    fn write(m: &TextModel, doc: &edit_xml::XDoc) -> String {
+    pub(crate) fn write(m: &TextModel, doc: &edit_xml::XDoc) -> String {
         let mut sp = doc.root.clone();
         m.write_into(&mut sp, "p");
         sp.to_xml()

@@ -15,6 +15,7 @@ use super::model::Deck;
 use super::render::{emu, frame_of, Frame};
 use super::richtext::{self, TextEnv};
 use super::scene::Affine;
+use super::tables::cell_props;
 use super::text;
 use super::xml::Node;
 
@@ -50,23 +51,6 @@ fn table_of(deck: &Deck, slide: usize, index: usize) -> Option<(&Node, Frame)> {
         return None;
     }
     Some((tbl, f))
-}
-
-/// Cellens textram: marginaler och ankare ur `a:tcPr`.
-fn cell_props(tc: &Node) -> richtext::BodyProps {
-    let tcpr = tc.child("a:tcPr");
-    let mut bp = richtext::body_props(&[]);
-    let m = |k: &str, d: i64| tcpr.and_then(|p| p.attr_i64(k)).map_or(emu(d), emu);
-    bp.insets = (m("marL", 91440), m("marT", 45720), m("marR", 91440), m("marB", 45720));
-    bp.anchor = match tcpr.and_then(|p| p.attr("anchor")) {
-        Some("ctr") => text::Anchor::Middle,
-        Some("b") => text::Anchor::Bottom,
-        _ => text::Anchor::Top,
-    };
-    bp.anchor_ctr = tcpr.and_then(|p| p.attr_bool("anchorCtr")).unwrap_or(false);
-    bp.wrap = true;
-    bp.vert = tcpr.and_then(|p| p.attr("vert")).unwrap_or("horz").to_owned();
-    bp
 }
 
 /// Rutnätet: kolumnbredder, radhöjder (minst `a:tr/@h`, raden växer med cellernas text) och cellerna.

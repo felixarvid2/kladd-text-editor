@@ -3229,12 +3229,17 @@ fn layout_para_floats(
             break;
         }
     }
+    // Delningen är ingen radbrytning i texten.
+    concat_pieces(full, para, pieces, ppp)
+}
+
+/// Fogar ihop styckets delar till en galley; delgränserna räknas inte som radbrytningar.
+fn concat_pieces(full: &LayoutJob, para: &Para, mut pieces: Vec<Arc<Galley>>, ppp: f32) -> Arc<Galley> {
     if pieces.len() == 1 {
         return pieces.pop().unwrap_or_else(|| unreachable!());
     }
     let whole = Arc::new(clip_job(full, para.range.clone()));
     let mut g = Galley::concat(whole, &pieces, ppp);
-    // Delningen är ingen radbrytning i texten.
     let mut at = 0;
     for pc in &pieces[..pieces.len() - 1] {
         at += pc.rows.len();
@@ -3308,18 +3313,8 @@ fn layout_para_cols(
     if pieces.is_empty() {
         return layout_para(fonts, full, para, first_w, ppp);
     }
-    if pieces.len() == 1 {
-        return pieces.pop().unwrap_or_else(|| unreachable!());
-    }
-    let whole = Arc::new(clip_job(full, para.range.clone()));
-    let mut g = Galley::concat(whole, &pieces, ppp);
     // Delningen vid spaltgränsen är ingen radbrytning i texten.
-    let mut at = 0;
-    for pc in &pieces[..pieces.len() - 1] {
-        at += pc.rows.len();
-        g.rows[at - 1].ends_with_newline = false;
-    }
-    Arc::new(g)
+    concat_pieces(full, para, pieces, ppp)
 }
 
 /// Lägger ut (en del av) ett stycke i bredden `avail` från vänsterkanten `x0`. Med `cut` delas

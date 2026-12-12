@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke,
+    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Shadow, Stroke,
     Style, TextStyle, Theme, Visuals, vec2,
 };
 
@@ -201,6 +201,16 @@ impl Palette {
 
 pub fn palette(dark: bool) -> Palette {
     if dark { skymning() } else { gryning() }
+}
+
+/// Flytande kort (sökrutor, snabbval) med ytfärg, tunn ram och popup-skugga.
+pub fn popup_frame(p: &Palette, ui: &egui::Ui) -> Frame {
+    Frame::NONE
+        .fill(p.surface)
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(11)
+        .inner_margin(Margin::same(8))
+        .shadow(ui.visuals().popup_shadow)
 }
 
 pub const MEDIUM: &str = "plex-sans-medium";

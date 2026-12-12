@@ -100,6 +100,21 @@ pub fn wants_background(path: &Path) -> bool {
     !is_container(path) && len > bigtext::BACKGROUND_LOAD_BYTES
 }
 
+/// Innehållet i en förloppsruta: texten och en stapel som är `frac` full.
+pub(crate) fn progress_card(ui: &mut egui::Ui, p: &Palette, msg: String, frac: f32) {
+    let font = FontId::new(13.0, FontFamily::Proportional);
+    let galley = ui.painter().layout_no_wrap(msg, font, p.text);
+    let size = vec2(galley.size().x.max(220.0) + 24.0, galley.size().y + 30.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().rect_filled(rect, 8.0, p.surface);
+    ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    ui.painter().galley(pos2(rect.left() + 12.0, rect.top() + 8.0), galley, p.text);
+    let bar = Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 12.0), vec2(size.x - 24.0, 4.0));
+    ui.painter().rect_filled(bar, 2.0, Color32::from_rgba_unmultiplied(128, 128, 128, 60));
+    let fill = Rect::from_min_size(bar.min, vec2(bar.width() * frac, 4.0));
+    ui.painter().rect_filled(fill, 2.0, p.accent);
+}
+
 impl State {
     /// Visas fliken i den virtualiserade vyn? Avgörs en gång per flik (O(n) första gången).
     pub fn is_big(&mut self, doc: &Document) -> bool {
@@ -226,18 +241,7 @@ impl State {
             .anchor(Align2::LEFT_BOTTOM, vec2(16.0, -44.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                let font = FontId::new(13.0, FontFamily::Proportional);
-                let msg = tf!("Läser in {name} … {pct} %", name = name, pct = pct);
-                let galley = ui.painter().layout_no_wrap(msg, font, p.text);
-                let size = vec2(galley.size().x.max(220.0) + 24.0, galley.size().y + 30.0);
-                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                ui.painter().rect_filled(rect, 8.0, p.surface);
-                ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
-                ui.painter().galley(pos2(rect.left() + 12.0, rect.top() + 8.0), galley, p.text);
-                let bar = Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 12.0), vec2(size.x - 24.0, 4.0));
-                ui.painter().rect_filled(bar, 2.0, Color32::from_rgba_unmultiplied(128, 128, 128, 60));
-                let fill = Rect::from_min_size(bar.min, vec2(bar.width() * l.fraction(), 4.0));
-                ui.painter().rect_filled(fill, 2.0, p.accent);
+                progress_card(ui, p, tf!("Läser in {name} … {pct} %", name = name, pct = pct), l.fraction());
             });
     }
 

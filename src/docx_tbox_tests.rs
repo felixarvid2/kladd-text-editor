@@ -14,13 +14,6 @@ fn docx_with(body: &str) -> Vec<u8> {
     write_zip(parts.into_iter().map(|(n, c)| (n.to_owned(), c.into_bytes())).collect()).unwrap()
 }
 
-fn part_text(bytes: &[u8], name: &str) -> String {
-    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut z.by_name(name).unwrap(), &mut out).unwrap();
-    out
-}
-
 fn doc() -> Vec<u8> {
     docx_with(&format!("<w:p><w:r><w:t>Före</w:t></w:r></w:p><w:p>{BOX_RUN}<w:r><w:t>Efter rutan</w:t></w:r></w:p><w:p><w:r><w:t>Slut</w:t></w:r></w:p>"))
 }

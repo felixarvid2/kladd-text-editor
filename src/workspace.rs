@@ -938,12 +938,7 @@ impl KladdApp {
             .order(Order::Foreground)
             .fixed_pos(pos)
             .show(ctx, |ui| {
-                Frame::NONE
-                    .fill(p.surface)
-                    .stroke(Stroke::new(1.0, p.line))
-                    .corner_radius(11)
-                    .inner_margin(Margin::same(8))
-                    .shadow(ui.visuals().popup_shadow)
+                crate::theme::popup_frame(p, ui)
                     .show(ui, |ui| {
                         ui.set_width(width - 16.0);
                         ui.spacing_mut().item_spacing = vec2(0.0, 2.0);

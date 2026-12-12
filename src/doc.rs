@@ -398,6 +398,35 @@ impl Document {
         d
     }
 
+    /// Ett inläst Word- eller OpenDocument-dokument i dokumentläget.
+    fn word_tab(id: u64, path: &Path, loaded: crate::docx::Loaded) -> Self {
+        Self {
+            id,
+            path: Some(path.to_path_buf()),
+            saved_hash: hash_text(&loaded.markdown),
+            saved_meta: (TextEncoding::Utf8, LineEnding::Lf),
+            text: loaded.markdown,
+            encoding: TextEncoding::Utf8,
+            line_ending: LineEnding::Lf,
+            dirty: false,
+            docx: true,
+            word_view: true,
+            pdf: false,
+            pdfv: None,
+            epub: None,
+            pptx: None,
+            open_note: (!loaded.dropped.is_empty()).then(|| {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                crate::tf!("{name} innehåller {lost} som inte visas i Kladd", name = name, lost = join_sv(&loaded.dropped))
+            }),
+            docx_dropped: loaded.dropped,
+            images: loaded.images,
+            docx_source: loaded.source.map(std::sync::Arc::new),
+            untitled_index: 0,
+            rev: 0,
+        }
+    }
+
     fn load_bytes(id: u64, path: &Path, bytes: Vec<u8>, ext: &str) -> Result<Self, String> {
         let ext = ext.to_owned();
         // En PowerPoint-presentation öppnas i presentationsvyn.
@@ -413,60 +442,12 @@ impl Document {
         // Word-dokument känns igen på filändelsen och på innehållet (zip-signaturen).
         if is_word_ext(&ext) || (bytes.starts_with(b"PK\x03\x04") && ext == "doc") {
             let loaded = crate::docx::read(&bytes)?;
-            return Ok(Self {
-                id,
-                path: Some(path.to_path_buf()),
-                saved_hash: hash_text(&loaded.markdown),
-                saved_meta: (TextEncoding::Utf8, LineEnding::Lf),
-                text: loaded.markdown,
-                encoding: TextEncoding::Utf8,
-                line_ending: LineEnding::Lf,
-                dirty: false,
-                docx: true,
-                word_view: true,
-                pdf: false,
-                pdfv: None,
-                epub: None,
-            pptx: None,
-                open_note: (!loaded.dropped.is_empty()).then(|| {
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    crate::tf!("{name} innehåller {lost} som inte visas i Kladd", name = name, lost = join_sv(&loaded.dropped))
-                }),
-                docx_dropped: loaded.dropped,
-                images: loaded.images,
-                docx_source: loaded.source.map(std::sync::Arc::new),
-                untitled_index: 0,
-                rev: 0,
-            });
+            return Ok(Self::word_tab(id, path, loaded));
         }
         // OpenDocument-text visas i samma dokumentläge som Word.
         if is_odt_ext(&ext) {
             let loaded = crate::odt::read(&bytes)?;
-            return Ok(Self {
-                id,
-                path: Some(path.to_path_buf()),
-                saved_hash: hash_text(&loaded.markdown),
-                saved_meta: (TextEncoding::Utf8, LineEnding::Lf),
-                text: loaded.markdown,
-                encoding: TextEncoding::Utf8,
-                line_ending: LineEnding::Lf,
-                dirty: false,
-                docx: true,
-                word_view: true,
-                pdf: false,
-                pdfv: None,
-                epub: None,
-            pptx: None,
-                open_note: (!loaded.dropped.is_empty()).then(|| {
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    crate::tf!("{name} innehåller {lost} som inte visas i Kladd", name = name, lost = join_sv(&loaded.dropped))
-                }),
-                docx_dropped: loaded.dropped,
-                images: loaded.images,
-                docx_source: loaded.source.map(std::sync::Arc::new),
-                untitled_index: 0,
-                rev: 0,
-            });
+            return Ok(Self::word_tab(id, path, loaded));
         }
         // Äldre dokument som når hit utan bakgrundstråden (återställning, versioner) läses direkt.
         if ext != "ppt" && crate::legacy::EXTENSIONS.contains(&ext.as_str()) && crate::legacy::native::sniff(&bytes).is_some() {

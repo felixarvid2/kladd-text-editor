@@ -38,6 +38,21 @@ pub const MAX_MEMORY: usize = 100;
 pub(crate) const BAR_H: f32 = 40.0;
 const BTN: f32 = 30.0;
 
+/// Verktygsrad i överkant med chrome-bakgrund (PDF, bildspel och redigeringsraden delar den).
+pub(crate) fn bar_panel(id: &'static str, p: &Palette) -> Panel {
+    Panel::top(id)
+        .exact_size(BAR_H)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::NONE.fill(p.chrome).inner_margin(Margin::symmetric(12, 5)))
+}
+
+/// Skiljelinjen under verktygsraden; anropas först i radens innehåll.
+pub(crate) fn bar_rule(ui: &mut Ui, p: &Palette) {
+    let r = ui.max_rect();
+    ui.painter().hline((r.left() - 12.0)..=(r.right() + 12.0), r.bottom() + 5.0, Stroke::new(1.0, p.line));
+}
+
 /// Det raden och dialogerna ber appen göra.
 pub enum Action {
     /// Gör om PDF:en till ett redigerbart dokument (efter bekräftelse).
@@ -542,14 +557,9 @@ pub(crate) fn menu_heading(ui: &mut Ui, p: &Palette, text: &str) {
 pub fn toolbar(ui: &mut Ui, p: &Palette, tab: &mut PdfTab) -> Option<Action> {
     let ctx = ui.ctx().clone();
     let mut act = None;
-    Panel::top("kladd-pdf-bar")
-        .exact_size(BAR_H)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(Frame::NONE.fill(p.chrome).inner_margin(Margin::symmetric(12, 5)))
+    bar_panel("kladd-pdf-bar", p)
         .show(ui, |ui| {
-            let r = ui.max_rect();
-            ui.painter().hline((r.left() - 12.0)..=(r.right() + 12.0), r.bottom() + 5.0, Stroke::new(1.0, p.line));
+            bar_rule(ui, p);
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let total = tab.view.page_count();
@@ -681,14 +691,9 @@ pub fn toolbar(ui: &mut Ui, p: &Palette, tab: &mut PdfTab) -> Option<Action> {
             });
         });
     if tab.annotate {
-        Panel::top("kladd-pdf-annot-bar")
-            .exact_size(BAR_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::NONE.fill(p.chrome).inner_margin(Margin::symmetric(12, 5)))
+        bar_panel("kladd-pdf-annot-bar", p)
             .show(ui, |ui| {
-                let r = ui.max_rect();
-                ui.painter().hline((r.left() - 12.0)..=(r.right() + 12.0), r.bottom() + 5.0, Stroke::new(1.0, p.line));
+                bar_rule(ui, p);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| crate::pdfview::annot::tool_row(ui, p, &mut tab.view.annot));
             });
     }
@@ -1110,12 +1115,7 @@ pub fn find_bar(ctx: &egui::Context, p: &Palette, tab: &mut PdfTab, anchor: Rect
     let pos = pos2(anchor.right() - width - 22.0, anchor.top() + 12.0);
     let total_pages = tab.view.page_count();
     egui::Area::new(Id::unique("kladd-pdf-find")).order(Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
-        Frame::NONE
-            .fill(p.surface)
-            .stroke(Stroke::new(1.0, p.line))
-            .corner_radius(11)
-            .inner_margin(Margin::same(8))
-            .shadow(ui.visuals().popup_shadow)
+        crate::theme::popup_frame(p, ui)
             .show(ui, |ui| {
                 ui.set_width(width - 16.0);
                 ui.spacing_mut().item_spacing = vec2(4.0, 6.0);

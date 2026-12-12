@@ -44,7 +44,7 @@ fn lay(text: &str, wrap: f32, img: Vec2, geom: Option<&pages::Geom>) -> (Arc<Gal
     res.unwrap()
 }
 
-fn row_end(g: &Galley, i: usize) -> f32 {
+pub(super) fn row_end(g: &Galley, i: usize) -> f32 {
     let r = &g.rows[i];
     r.pos.x + r.row.glyphs.iter().rposition(|c| !c.chr.is_whitespace()).map_or(0.0, |k| r.row.glyphs[k].max_x())
 }
