@@ -4,6 +4,24 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+## [2.26.0] – 2026-12-12
+
+### Nytt
+
+- **Fortsätt där du slutade.** Kladd kan öppna föregående flikar, återställa delad vy och hitta tillbaka till markören eller den valda cellen i Excel. Fäst flikar med högerklick och öppna senast stängda fil med `Ctrl+Shift+T`. I inställningarna kan du söka efter alternativ, gruppera flikar efter mapp och stänga av återöppning.
+- **Sök i flera dokumenttyper.** Välj *Även dokument* i `Ctrl+Shift+F` för att söka i öppna flikar eller arbetsmappen. Kladd kan hitta text i Word, ODT, PDF, EPUB, PowerPoint och Excel. Klicka på en träff för att öppna den i filtypens egen vy.
+- **Jämför två dokument.** Under *Verktyg → Jämför dokument…* kan du välja filer eller öppna flikar, läsa texten sida vid sida och visa enbart skillnaderna.
+
+### Säkrare filhantering
+
+- När en fil har ändrats eller försvunnit på disk får du välja hur du vill spara. Ersättning i flera filer hoppar över ändrade filer och sparar tidigare innehåll i versionshistoriken.
+- Återställ osparade ändringar i PDF-visaren efter en krasch. Lösenordsskyddade PDF-filer undantas. Historiken för PDF, Excel och PowerPoint kan öppnas som en separat kopia.
+- När Kladd hämtar en uppdatering kontrolleras paketets SHA-256 mot det värde som GitHub anger.
+
+### Prestanda
+
+- Versionshistoriken skrivs i bakgrunden och stora filer kopieras i delar. Sökning i många filer begränsar arbetet till 5 000 träffar totalt. Excel beräknar vanliga färgskalor och datastaplar utan att sortera alla värden.
+
 ## [2.22.0] – 2026-12-12
 
 ### Nytt

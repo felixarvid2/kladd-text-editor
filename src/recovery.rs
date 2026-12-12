@@ -293,7 +293,9 @@ impl Recovery {
             .touched
             .iter()
             .copied()
-            .filter(|id| !docs.iter().any(|d| d.id == *id && d.dirty && d.pdfv.as_ref().is_none_or(|p|p.password.is_none())))
+            .filter(|id| {
+                !docs.iter().any(|d| d.id == *id && d.dirty && d.pdfv.as_ref().is_none_or(|p| p.password.is_none()))
+            })
             .collect();
         for id in stale {
             self.forget(id);
@@ -303,17 +305,17 @@ impl Recovery {
         }
         let saved_at = unix_now();
         // Skriv aldrig en okrypterad säkerhetskopia av en lösenordsskyddad PDF.
-        for doc in docs.iter().filter(|d| d.dirty && d.pdfv.as_ref().is_none_or(|p|p.password.is_none())) {
-            let pdf = match doc.pdfv.as_ref().map(|t|t.edited_bytes()).transpose() {
-                Ok(data)=>data,
-                Err(_)=>continue,
+        for doc in docs.iter().filter(|d| d.dirty && d.pdfv.as_ref().is_none_or(|p| p.password.is_none())) {
+            let pdf = match doc.pdfv.as_ref().map(|t| t.edited_bytes()).transpose() {
+                Ok(data) => data,
+                Err(_) => continue,
             };
             let hash = match &doc.pptx {
                 Some(tab) => match tab.recovery_rev() {
                     Some(rev) => rev ^ (1 << 63),
                     None => continue,
                 },
-                None => pdf.as_deref().map(crate::autosave::fingerprint_of).unwrap_or_else(||content_hash(doc)),
+                None => pdf.as_deref().map(crate::autosave::fingerprint_of).unwrap_or_else(|| content_hash(doc)),
             };
             if self.written.get(&doc.id) == Some(&hash) {
                 continue;
@@ -457,21 +459,23 @@ impl Found {
         Some(doc)
     }
 
-    pub fn try_restore(&self,ctx:&egui::Context,id:u64,untitled:usize)->Option<Document> {
+    pub fn try_restore(&self, ctx: &egui::Context, id: u64, untitled: usize) -> Option<Document> {
         if self.snap.pdf_viewer {
-            let path=self.snap.path.as_ref()?;
-            let bytes=Arc::new(std::fs::read(self.json.with_extension("pdf")).ok()?);
-            let engine=crate::pdfview::engine::PdfEngine::open(bytes.clone(), None,ctx.clone()).ok()?;
-            let meta=crate::pdfview::meta::read_meta(&bytes,None);
-            let view=crate::pdfview::view::PdfView::new(engine,meta,bytes,None);
-            let mut tab=crate::pdfview::chrome::PdfTab::new(view,None,crate::pdfview::chrome::file_stamp(path));
-            tab.pages_changed=true;
-            let mut doc=Document::pdf_tab(id,path,tab);
-            doc.dirty=true;
-            return Some(doc)
+            let path = self.snap.path.as_ref()?;
+            let bytes = Arc::new(std::fs::read(self.json.with_extension("pdf")).ok()?);
+            let engine = crate::pdfview::engine::PdfEngine::open(bytes.clone(), None, ctx.clone()).ok()?;
+            let meta = crate::pdfview::meta::read_meta(&bytes, None);
+            let view = crate::pdfview::view::PdfView::new(engine, meta, bytes, None);
+            let mut tab = crate::pdfview::chrome::PdfTab::new(view, None, crate::pdfview::chrome::file_stamp(path));
+            tab.pages_changed = true;
+            let mut doc = Document::pdf_tab(id, path, tab);
+            doc.dirty = true;
+            return Some(doc);
         }
-        if self.snap.pptx {return self.pptx_document(id)}
-        let doc=self.into_document(id,untitled);
+        if self.snap.pptx {
+            return self.pptx_document(id);
+        }
+        let doc = self.into_document(id, untitled);
         (!self.snap.excel || doc.excel.is_some()).then_some(doc)
     }
 

@@ -1,7 +1,7 @@
 //! Sök i filer: söker i arbetsmappen eller i alla öppna flikar i en bakgrundstråd (med avbryt),
 //! visar träffarna grupperade per fil i en panel längst ned och kan ersätta över flera filer.
 
-#[path="search_documents.rs"]
+#[path = "search_documents.rs"]
 mod documents;
 use crate::document_text::Location;
 use std::collections::{HashMap, HashSet};
@@ -44,7 +44,11 @@ pub struct Hit {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    Document { id:Option<u64>, path:Option<PathBuf>, location:Location },
+    Document {
+        id: Option<u64>,
+        path: Option<PathBuf>,
+        location: Location,
+    },
     File(PathBuf),
     /// En öppen flik (dokument-id), för träffar i "alla öppna flikar".
     Tab(u64),
@@ -75,53 +79,39 @@ pub enum Msg {
     Done { files: usize, skipped: usize, truncated: bool },
 }
 
-/// Träffarna i `text` med rad och förhandsvisning.
-pub fn hits_in_text(text: &str, spec: &Spec) -> Result<Vec<Hit>, String> {
-    let r = search::search_text(text, spec);
-    if let Some(e) = r.error {
-        return Err(e);
-    }
-    let mut out = Vec::with_capacity(r.matches.len());
+#[cfg(test)]
+fn hits_in_text(text: &str, spec: &Spec) -> Result<Vec<Hit>, String> {
+    Ok(file_hits(text, &search::TextSearcher::new(spec)?, false, MAX_HITS))
+}
+
+fn file_hits(text: &str, query: &search::TextSearcher, markup: bool, limit: usize) -> Vec<Hit> {
     let (mut line, mut at) = (1usize, 0usize);
-    for m in &r.matches {
-        line += text.as_bytes()[at..m.start].iter().filter(|&&b| b == b'\n').count();
-        at = m.start;
-        out.push(make_hit(text, line, m.start, m.end));
-    }
-    Ok(out)
-}
-
-fn floor_boundary(s: &str, mut i: usize) -> usize {
-    i = i.min(s.len());
-    while !s.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
-fn ceil_boundary(s: &str, mut i: usize) -> usize {
-    i = i.min(s.len());
-    while !s.is_char_boundary(i) {
-        i += 1;
-    }
-    i
+    query
+        .file_ranges(text, markup, limit)
+        .into_iter()
+        .map(|m| {
+            line += text.as_bytes()[at..m.start].iter().filter(|&&b| b == b'\n').count();
+            at = m.start;
+            make_hit(text, line, m.start, m.end)
+        })
+        .collect()
 }
 
 fn make_hit(text: &str, line: usize, start: usize, end: usize) -> Hit {
-    let ls = text[..start].rfind('\n').map_or(0, |i| i + 1);
-    let le = text[start..].find('\n').map_or(text.len(), |i| start + i);
-    let full = text[ls..le].trim_end_matches('\r');
-    let ms = start - ls;
-    let me = (end - ls).min(full.len());
-    // Hoppa över indrag, men aldrig förbi träffen.
-    let lead = (full.len() - full.trim_start().len()).min(ms);
-    let wstart = floor_boundary(full, lead.max(ms.saturating_sub(40)));
-    let wend = ceil_boundary(full, (wstart + PREVIEW_CHARS * 2).min(full.len()));
-    let prefix = if wstart > lead { "…" } else { "" };
-    let suffix = if wend < full.len() { "…" } else { "" };
-    let preview = format!("{prefix}{}{suffix}", &full[wstart..wend]);
-    let pstart = ms - wstart + prefix.len();
-    let pend = (me.min(wend) - wstart + prefix.len()).max(pstart);
+    // Begränsa också sökningen efter radslut. En rad kan vara flera MiB.
+    let lo = text.floor_char_boundary(start.saturating_sub(40));
+    let hi = text.ceil_char_boundary((start + PREVIEW_CHARS * 2 + 1).min(text.len()));
+    let left = &text[lo..start];
+    let row = left.rfind('\n').map_or(lo, |i| lo + i + 1);
+    let begin = start - text[row..start].trim_start().len();
+    let line_end = text[start..hi].find('\n').map_or(hi, |i| start + i);
+    let stop = text.ceil_char_boundary((begin + PREVIEW_CHARS * 2).min(line_end));
+    let snippet = text[begin..stop].trim_end_matches('\r');
+    let prefix = if row == lo && lo > 0 && !text[..lo].ends_with('\n') { "…" } else { "" };
+    let suffix = if stop < line_end { "…" } else { "" };
+    let preview = format!("{prefix}{snippet}{suffix}");
+    let pstart = (start - begin).min(snippet.len()) + prefix.len();
+    let pend = (end - begin).min(snippet.len()) + prefix.len();
     Hit { line, start, end, preview, pstart, pend }
 }
 
@@ -142,43 +132,53 @@ pub fn read_text_file(path: &Path) -> Option<String> {
 pub fn run_search(source: Source, spec: &Spec, cancel: &AtomicBool, mut emit: impl FnMut(Msg)) {
     let (mut files, mut skipped, mut total) = (0usize, 0usize, 0usize);
     let mut truncated = false;
+    let Ok(query) = search::TextSearcher::new(spec) else {
+        emit(Msg::Done { files, skipped, truncated });
+        return;
+    };
     match source {
-        Source::Documents(d)=>return documents::run(d,spec,cancel,emit),
+        Source::Documents(d) => return documents::run(d, &query, cancel, emit),
         Source::Tabs(tabs) => {
             for (id, label, text) in tabs {
                 if cancel.load(Ordering::Relaxed) || truncated {
                     break;
                 }
                 files += 1;
-                if let Ok(hits) = hits_in_text(&text, spec) {
+                {
+                    let hits = file_hits(&text, &query, false, MAX_HITS - total);
                     if !hits.is_empty() {
                         total += hits.len();
-                        emit(Msg::Found(FileHits { fingerprint: crate::doc::hash_text(&text), target: Target::Tab(id), label, hits }));
+                        emit(Msg::Found(FileHits {
+                            fingerprint: crate::doc::hash_text(&text),
+                            target: Target::Tab(id),
+                            label,
+                            hits,
+                        }));
                     }
                 }
                 truncated = total >= MAX_HITS;
             }
         }
-        Source::Dir { root, overrides } => {
+        Source::Dir { root, mut overrides } => {
             crate::workspace::walk_files(&root, cancel, |path| {
                 files += 1;
-                let text = match overrides.get(&path) {
-                    Some(t) => Some(t.clone()),
-                    None => read_text_file(&path),
-                };
+                let text = overrides.remove(&path).or_else(|| read_text_file(&path));
                 let Some(text) = text else {
                     skipped += 1;
                     return true;
                 };
-                if let Ok(hits) = hits_in_text(&text, spec) {
+                {
+                    let hits = file_hits(&text, &query, false, MAX_HITS - total);
                     if !hits.is_empty() {
                         total += hits.len();
                         let label = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-                        emit(Msg::Found(FileHits { fingerprint: crate::doc::hash_text(&text), target: Target::File(path), label, hits }));
+                        emit(Msg::Found(FileHits {
+                            fingerprint: crate::doc::hash_text(&text),
+                            target: Target::File(path),
+                            label,
+                            hits,
+                        }));
                     }
-                } else {
-                    // Ogiltigt reguljärt uttryck: ingen mening att gå vidare.
-                    return false;
                 }
                 truncated = total >= MAX_HITS;
                 !truncated
@@ -192,30 +192,40 @@ pub fn run_search(source: Source, spec: &Spec, cancel: &AtomicBool, mut emit: im
 /// Filer utan träff lämnas orörda.
 #[cfg(test)]
 fn replace_in_files(paths: &[PathBuf], spec: &Spec, repl: &str) -> Vec<(PathBuf, Result<usize, String>)> {
-    replace_checked(paths,spec,repl,&HashMap::new())
+    replace_checked(paths, spec, repl, &HashMap::new())
 }
 
-fn backup(path:&Path, text:&str) -> Result<(),String>{
-    let bytes=std::fs::read(path).map_err(|e|e.to_string())?;
-    if bytes!=text.as_bytes(){return Err(t("Filen har ändrats utanför Kladd").to_owned());}
-    crate::history::record(&crate::history::root(),path,&bytes,crate::history::now_ms(),&Default::default())
-        .map(|_|()).map_err(|e|e.to_string())
+fn backup(path: &Path, text: &str) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if bytes != text.as_bytes() {
+        return Err(t("Filen har ändrats utanför Kladd").to_owned());
+    }
+    crate::history::record(&crate::history::root(), path, &bytes, crate::history::now_ms(), &Default::default())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
-fn replace_checked(paths: &[PathBuf], spec: &Spec, repl: &str, expected:&HashMap<PathBuf,u64>) -> Vec<(PathBuf, Result<usize, String>)> {
+fn replace_checked(
+    paths: &[PathBuf],
+    spec: &Spec,
+    repl: &str,
+    expected: &HashMap<PathBuf, u64>,
+) -> Vec<(PathBuf, Result<usize, String>)> {
     paths
         .iter()
         .map(|p| {
             let r = (|| {
                 let text = read_text_file(p).ok_or_else(|| t("kunde inte läsas som text").to_owned())?;
-                if expected.get(p).is_some_and(|&hash| hash!=crate::doc::hash_text(&text)){
+                if expected.get(p).is_some_and(|&hash| hash != crate::doc::hash_text(&text)) {
                     return Err(t("Filen har ändrats sedan sökningen").to_owned());
                 }
                 match search::replace_text(&text, spec, repl, None) {
                     None => Ok(0),
                     Some(done) => {
-                        backup(p,&text)?;
-                        if read_text_file(p).as_deref()!=Some(&text){return Err(t("Filen har ändrats sedan sökningen").to_owned());}
+                        backup(p, &text)?;
+                        if read_text_file(p).as_deref() != Some(&text) {
+                            return Err(t("Filen har ändrats sedan sökningen").to_owned());
+                        }
                         crate::doc::write_atomic(p, done.text.as_bytes()).map_err(|e| e.to_string())?;
                         Ok(done.count)
                     }
@@ -247,8 +257,8 @@ pub struct State {
     query: String,
     replacement: String,
     show_replace: bool,
-    documents:bool,
-    pending:Option<(PathBuf,Location,usize,usize)>,
+    documents: bool,
+    pending: Option<(PathBuf, Location, usize, usize)>,
     case_sensitive: bool,
     whole_word: bool,
     regex: bool,
@@ -322,13 +332,14 @@ impl KladdApp {
         self.focus_editor = true;
     }
 
-    /// Texten i de flikar som kan sökas som vanlig text.
-    fn plain_tabs(&self) -> Vec<(u64, String, String)> {
-        self.docs
-            .iter()
-            .filter(|d| !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none() && d.pptx.is_none() && d.excel.is_none() && d.epub.is_none())
-            .map(|d| (d.id, d.title(), d.text.clone()))
-            .collect()
+    fn plain_text(doc: &crate::doc::Document) -> bool {
+        !doc.docx
+            && !doc.pdf
+            && !doc.word_view
+            && doc.pdfv.is_none()
+            && doc.pptx.is_none()
+            && doc.excel.is_none()
+            && doc.epub.is_none()
     }
 
     fn start_find_files(&mut self, ctx: &egui::Context) {
@@ -343,33 +354,35 @@ impl KladdApp {
             self.ff.status.clear();
             return;
         }
-        let source = if self.ff.documents {
-            let root=if self.ff.scope==Scope::Folder{
-                let Some(root)=self.settings.workspace.clone() else{self.ff.status=t("Öppna en mapp först").into();return};
-                Some(root)
-            }else{None};
-            Source::Documents(documents::source(self,root))
-        }else{match self.ff.scope {
-            Scope::Tabs => Source::Tabs(self.plain_tabs()),
-            Scope::Folder => {
-                let Some(root) = self.settings.workspace.clone() else {
-                    self.ff.status = t("Öppna en mapp först (Arkiv, Öppna mapp…).").into();
-                    return;
-                };
-                let overrides = self
-                    .docs
-                    .iter()
-                    .filter(|d| !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none() && d.pptx.is_none() && d.excel.is_none() && d.epub.is_none())
-                    .filter_map(|d| d.path.clone().map(|p| (p, d.text.clone())))
-                    .collect();
-                Source::Dir { root, overrides }
-            }
-        }};
-        // Ogiltigt reguljärt uttryck visas direkt i stället för i tråden.
-        if let Err(e) = hits_in_text("", &spec) {
-            self.ff.error = Some(e);
+        // Kontrollera uttrycket före kopieringen av öppna dokument.
+        if let Err(e) = search::TextSearcher::new(&spec) {
+            self.ff.error = Some(e.clone());
+            self.ff.status = e;
             return;
         }
+        let root = if self.ff.scope == Scope::Folder {
+            let Some(root) = self.settings.workspace.clone() else {
+                self.ff.status = t("Öppna en mapp först (Arkiv, Öppna mapp…).").into();
+                return;
+            };
+            Some(root)
+        } else {
+            None
+        };
+        let plain = self.docs.iter().filter(|d| Self::plain_text(d));
+        let source = if self.ff.documents {
+            Source::Documents(documents::source(self, root))
+        } else if let Some(root) = root {
+            let overrides = plain
+                .filter_map(|d| {
+                    let p = d.path.as_ref()?.strip_prefix(&root).ok()?;
+                    Some((root.join(p), d.text.clone()))
+                })
+                .collect();
+            Source::Dir { root, overrides }
+        } else {
+            Source::Tabs(plain.map(|d| (d.id, d.title(), d.text.clone())).collect())
+        };
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
         self.ff.job = Some(Job { rx, cancel: cancel.clone() });
@@ -400,15 +413,33 @@ impl KladdApp {
                 Msg::Done { files, skipped, truncated } => {
                     finished = true;
                     let hits = self.ff.total();
+                    let found = self
+                        .ff
+                        .results
+                        .iter()
+                        .map(|f| match &f.target {
+                            Target::Document { id, path, .. } => (*id, path.as_deref()),
+                            Target::Tab(id) => (Some(*id), None),
+                            Target::File(path) => (None, Some(path.as_path())),
+                        })
+                        .collect::<HashSet<_>>()
+                        .len();
                     let mut s = if hits == 0 {
                         tf!("Inga träffar i {files}", files = count_files(files))
                     } else {
-                        tf!("{hits} i {found} (av {files})", hits = count_hits(hits), found = count_files(self.ff.results.len()), files = files)
+                        tf!(
+                            "{hits} i {found} (av {files})",
+                            hits = count_hits(hits),
+                            found = count_files(found),
+                            files = files
+                        )
                     };
                     if skipped > 0 {
                         s.push_str(&tf!(", {skipped} hoppades över", skipped = skipped));
                     }
                     if truncated {
+                        // Massersättning får aldrig ändra fler träffar än användaren sett.
+                        self.ff.result_spec = None;
                         s.push_str(t(". Gränsen för antal träffar nåddes, förfina sökningen"));
                     }
                     self.ff.status = s;
@@ -426,7 +457,7 @@ impl KladdApp {
     /// Öppnar träffens fil och markerar träffen.
     fn goto_hit(&mut self, ctx: &egui::Context, target: &Target, start: usize, end: usize) {
         match target {
-            Target::Document{..}=>return self.goto_document(ctx,target,start,end),
+            Target::Document { .. } => return self.goto_document(ctx, target, start, end),
             Target::Tab(id) => {
                 let Some(i) = self.index_of(*id) else {
                     self.notify(ctx, t("Fliken är stängd."), true);
@@ -461,38 +492,51 @@ impl KladdApp {
     /// Ersätter alla träffar i resultatet. Öppna flikar ändras i minnet (och sparas om de var
     /// ostörda), övriga filer skrivs på disk.
     fn replace_in_all(&mut self, ctx: &egui::Context) {
-        if self.ff.documents {return}
+        if self.ff.documents {
+            return;
+        }
+        self.history_writer.flush();
         let Some(spec) = self.ff.result_spec.clone() else { return };
         let repl = self.ff.replacement.clone();
         let (mut files, mut count) = (0usize, 0usize);
         let mut errors: Vec<String> = Vec::new();
         let mut disk: Vec<PathBuf> = Vec::new();
         let mut expected = HashMap::new();
-        let targets: Vec<_> = self.ff.results.iter().map(|f| (f.target.clone(),f.fingerprint)).collect();
-        for (tg,hash) in targets {
+        let targets: Vec<_> = self.ff.results.iter().map(|f| (f.target.clone(), f.fingerprint)).collect();
+        for (tg, hash) in targets {
             let idx = match &tg {
-                Target::Document{..}=>continue,
+                Target::Document { .. } => continue,
                 Target::Tab(id) => self.index_of(*id),
                 Target::File(p) => {
                     let canon = p.canonicalize().unwrap_or_else(|_| p.clone());
-                    self.docs.iter().position(|d| d.path.as_deref() == Some(canon.as_path()) && !d.docx && !d.pdf && !d.word_view && d.pdfv.is_none() && d.pptx.is_none() && d.excel.is_none() && d.epub.is_none())
+                    self.docs.iter().position(|d| d.path.as_deref() == Some(canon.as_path()) && Self::plain_text(d))
                 }
             };
             match (idx, &tg) {
                 (Some(i), _) => {
                     let doc = &mut self.docs[i];
-                    if crate::doc::hash_text(&doc.text)!=hash {
-                        errors.push(format!("{} – {}",doc.title(), t("Filen har ändrats sedan sökningen")));
+                    if crate::doc::hash_text(&doc.text) != hash {
+                        errors.push(format!("{} – {}", doc.title(), t("Filen har ändrats sedan sökningen")));
                         continue;
                     }
                     let Some(done) = search::replace_text(&doc.text, &spec, &repl, None) else { continue };
-                    if !doc.dirty && let Some(path)=doc.path.as_deref() {
-                        if self.autosave.disk_state(doc.id,path)!=crate::autosave::Disk::Unchanged {
-                            errors.push(format!("{} – {}",doc.title(),t("Filen har ändrats utanför Kladd")));
+                    if !doc.dirty
+                        && let Some(path) = doc.path.as_deref()
+                    {
+                        if self.autosave.disk_state(doc.id, path) != crate::autosave::Disk::Unchanged {
+                            errors.push(format!("{} – {}", doc.title(), t("Filen har ändrats utanför Kladd")));
                             continue;
                         }
-                        if let Err(e)=std::fs::read(path).and_then(|b|crate::history::record(&crate::history::root(),path,&b,crate::history::now_ms(),&Default::default())){
-                            errors.push(format!("{} – {e}",doc.title()));
+                        if let Err(e) = std::fs::read(path).and_then(|b| {
+                            crate::history::record(
+                                &crate::history::root(),
+                                path,
+                                &b,
+                                crate::history::now_ms(),
+                                &Default::default(),
+                            )
+                        }) {
+                            errors.push(format!("{} – {e}", doc.title()));
                             continue;
                         }
                     }
@@ -503,14 +547,19 @@ impl KladdApp {
                         if let Some(path) = doc.path.clone() {
                             if let Err(e) = doc.save_to(&path) {
                                 errors.push(format!("{}: {e}", doc.title()));
-                            } else {self.after_save(i,&path);}
+                            } else {
+                                self.after_save(i, &path);
+                            }
                         }
                     }
                     files += 1;
                     count += done.count;
                 }
-                (None, Target::File(p)) => {expected.insert(p.clone(),hash);disk.push(p.clone());},
-                (None, Target::Tab(_)|Target::Document{..}) => {}
+                (None, Target::File(p)) => {
+                    expected.insert(p.clone(), hash);
+                    disk.push(p.clone());
+                }
+                (None, Target::Tab(_) | Target::Document { .. }) => {}
             }
         }
         for (p, r) in replace_checked(&disk, &spec, &repl, &expected) {
@@ -564,14 +613,17 @@ impl KladdApp {
                     if crate::workspace::chip(ui, p, t("Flikar"), self.ff.scope == Scope::Tabs, t("Sök i alla öppna flikar")).clicked() {
                         self.ff.scope = Scope::Tabs;
                     }
-                    if ui.checkbox(&mut self.ff.documents,t("Även dokument")).on_hover_text(
-                        t("Sök i Word, ODT, PDF, EPUB, PowerPoint och Excel. Endast sökning.")).changed(){
+                    if ui
+                        .checkbox(&mut self.ff.documents, t("Även dokument"))
+                        .on_hover_text(t("Sök i Word, ODT, PDF, EPUB, PowerPoint och Excel. Endast sökning."))
+                        .changed()
+                    {
                         self.cancel_find_files();
                         self.ff.results.clear();
-                        self.ff.show_replace=false;
-                        self.ff.confirm_replace=false;
+                        self.ff.show_replace = false;
+                        self.ff.confirm_replace = false;
                         self.ff.status.clear();
-                        run=!self.ff.query.is_empty();
+                        run = !self.ff.query.is_empty();
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if crate::icons::button(ui, p, crate::icons::Icon::Close, 24.0, false, t("Stäng (Esc)"), p.editor).clicked() {
@@ -862,6 +914,20 @@ mod tests {
     }
 
     #[test]
+    fn search_limit_is_shared_across_files() {
+        for regex in [false, true] {
+            let tabs = vec![(1, "a".into(), "x".repeat(12)), (2, "b".into(), "X".repeat(1 << 20))];
+            let mut rows = vec![];
+            run_search(Source::Tabs(tabs), &Spec { regex, ..spec("x") }, &AtomicBool::new(false), |m| {
+                if let Msg::Found(f) = m {
+                    rows.push(f.hits.len())
+                }
+            });
+            assert_eq!(rows, [12, MAX_HITS - 12]);
+        }
+    }
+
+    #[test]
     fn options_and_invalid_regex() {
         let text = "Katt katten KATT";
         let n = |s: Spec| hits_in_text(text, &s).unwrap().len();
@@ -956,13 +1022,12 @@ mod tests {
     }
     #[test]
     fn stale_mass_replace_skips_changed_files() {
-        let path=std::env::temp_dir().join(format!("kladd-stale-{}.txt",std::process::id()));
-        std::fs::write(&path,"foo ändrad").unwrap();
-        let hashes=HashMap::from([(path.clone(),crate::doc::hash_text("foo"))]);
-        let result=replace_checked(std::slice::from_ref(&path),&spec("foo"),"ny",&hashes);
+        let path = std::env::temp_dir().join(format!("kladd-stale-{}.txt", std::process::id()));
+        std::fs::write(&path, "foo ändrad").unwrap();
+        let hashes = HashMap::from([(path.clone(), crate::doc::hash_text("foo"))]);
+        let result = replace_checked(std::slice::from_ref(&path), &spec("foo"), "ny", &hashes);
         assert!(result[0].1.is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(),"foo ändrad");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "foo ändrad");
         std::fs::remove_file(path).unwrap();
     }
-
 }

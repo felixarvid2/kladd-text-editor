@@ -133,16 +133,33 @@ impl Rule {
     }
 
     fn points(&self, sheet: &Sheet, limits: &[Limit]) -> Vec<f64> {
-        let keys = sheet.cells.keys().filter(|p| !sheet.edits.contains_key(p)).chain(sheet.edits.keys());
-        let mut values: Vec<_> = keys
-            .filter(|&&p| self.contains(p))
-            .filter_map(|&p| sheet.numeric(p, false))
-            .filter(|n| n.is_finite())
-            .collect();
-        if values.is_empty() {
+        let Some(first) = self.areas.iter().map(|area| area.0).min() else { return vec![] };
+        let Some(last) = self.areas.iter().map(|area| area.1).max() else { return vec![] };
+        if first > last {
             return vec![];
         }
-        values.sort_unstable_by(f64::total_cmp);
+        let keys = sheet
+            .cells
+            .range(first..=last)
+            .map(|(&p, _)| p)
+            .filter(|p| !sheet.edits.contains_key(p))
+            .chain(sheet.edits.range(first..=last).map(|(&p, _)| p));
+        let numbers =
+            keys.filter(|&p| self.contains(p)).filter_map(|p| sheet.numeric(p, false)).filter(|n| n.is_finite());
+        Self::thresholds(numbers, limits)
+    }
+
+    fn thresholds(mut numbers: impl Iterator<Item = f64>, limits: &[Limit]) -> Vec<f64> {
+        // Bara percentiler kräver sortering. Min/max och procent behöver två tal.
+        let Some(first) = numbers.next() else { return vec![] };
+        let values = if limits.iter().any(|l| matches!(l, Limit::Percentile(_))) {
+            let mut values: Vec<_> = std::iter::once(first).chain(numbers).collect();
+            values.sort_unstable_by(f64::total_cmp);
+            values
+        } else {
+            let (lo, hi) = numbers.fold((first, first), |(lo, hi), n| (lo.min(n), hi.max(n)));
+            vec![lo, hi]
+        };
         limits.iter().map(|limit| limit.eval(&values)).collect()
     }
 
@@ -186,5 +203,20 @@ impl Rule {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scale_limits_keep_percent_and_percentile_distinct() {
+        let values = [5., 100., -10., 3., 1.];
+        assert_eq!(
+            Rule::thresholds(values.into_iter(), &[Limit::Min, Limit::Percent(0.5), Limit::Max]),
+            [-10., 45., 100.]
+        );
+        assert_eq!(Rule::thresholds(values.into_iter(), &[Limit::Percentile(0.5), Limit::Percentile(0.75)]), [3., 5.]);
+        assert!(Rule::thresholds(std::iter::empty(), &[Limit::Min]).is_empty());
     }
 }

@@ -22,6 +22,10 @@ Kladd har flikar, syntaxfärgning, sök och ersätt, delad vy, Git, språkservra
 LibreOffice-dokument visas med riktiga sidor i ett dokumentläge, PDF:er i en egen visare och e-böcker (`.epub`) i ett läsläge. Gränssnittet finns på
 svenska och engelska. Allt beskrivs i [handboken](docs/handbok.md).
 
+Fäst viktiga flikar med högerklick och fortsätt med samma filer och delade vy nästa gång du startar Kladd.
+Välj *Även dokument* i `Ctrl+Shift+F` för att söka i text, Word, ODT, PDF, EPUB, PowerPoint och Excel.
+Under *Verktyg → Jämför dokument…* visas texten i två filer sida vid sida.
+
 ## Filformat
 
 | Format | Filändelser | Öppna | Spara | Så visas filen |
@@ -78,6 +82,7 @@ står i [handboken](docs/handbok.md#kortkommandon).
 | Kommando | Funktion |
 |---|---|
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | Ny flik / öppna / spara |
+| `Ctrl+Shift+T` | Öppna senast stängda fil igen |
 | `Ctrl+F` / `Ctrl+H` | Sök / ersätt |
 | `Ctrl+Shift+M` | Byt mellan läsläge och redigering för Markdown |
 | `Ctrl+\` | Dela vyn |

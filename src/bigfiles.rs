@@ -39,7 +39,7 @@ impl Loading {
     pub fn fraction(&self) -> f32 {
         let f = (self.progress.load(Ordering::Relaxed) as f32 / self.total.max(1) as f32).clamp(0.0, 1.0);
         // Word-filer: när filen är läst återstår att tolka den, så stapeln står på 90 %.
-        if is_word_file(&self.path) { f * 0.9 } else { f }
+        if is_package_file(&self.path) { f * 0.9 } else { f }
     }
 }
 
@@ -66,8 +66,8 @@ pub struct State {
 
 /// Filändelser som aldrig läses i den virtualiserade textvyn.
 fn is_container(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(ext.as_str(), "docx" | "dotx" | "doc" | "odt" | "pdf" | "epub" | "ppt") || crate::pptx::is_ext(&ext) || crate::excel::EXTENSIONS.contains(&ext.as_str())
+    let ext = crate::doc::ext_of(path);
+    matches!(ext.as_str(), "doc" | "pdf" | "ppt") || crate::doc::is_package(&ext)
 }
 
 /// Word- och OpenDocument-filer över så här många byte (packade) läses i en bakgrundstråd: att packa upp
@@ -85,16 +85,14 @@ pub(crate) fn unpacked_len(path: &Path) -> u64 {
     (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|e| e.size())).fold(0, u64::saturating_add)
 }
 
-/// Är det ett dokument som `Document::load` gör om till Markdown (`.docx`, `.dotx`, `.odt`) eller en bok (`.epub`)?
-fn is_word_file(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(ext.as_str(), "docx" | "dotx" | "odt" | "epub") || crate::pptx::is_ext(&ext) || crate::excel::EXTENSIONS.contains(&ext.as_str())
+fn is_package_file(path: &Path) -> bool {
+    crate::doc::is_package(&crate::doc::ext_of(path))
 }
 
 /// Ska filen läsas in i en bakgrundstråd?
 pub fn wants_background(path: &Path) -> bool {
     let len = std::fs::metadata(path).map_or(0, |m| m.len());
-    if is_word_file(path) {
+    if is_package_file(path) {
         return len > WORD_BACKGROUND_BYTES || unpacked_len(path) > WORD_BACKGROUND_UNPACKED_BYTES;
     }
     !is_container(path) && len > bigtext::BACKGROUND_LOAD_BYTES

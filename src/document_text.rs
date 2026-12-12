@@ -54,10 +54,7 @@ impl Input {
             return None;
         }
         let ext = crate::doc::ext_of(p);
-        if matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm" | "odt" | "ott" | "epub")
-            || crate::pptx::is_ext(&ext)
-            || crate::excel::EXTENSIONS.contains(&ext.as_str())
-        {
+        if crate::doc::is_package(&ext) {
             if crate::bigfiles::unpacked_len(p) > MAX_UNPACKED {
                 return None;
             }

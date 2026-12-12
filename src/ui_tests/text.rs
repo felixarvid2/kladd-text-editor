@@ -538,7 +538,8 @@ fn compare_dialog_keeps_both_files() {
     ui.click("Jämför");
     ui.wait_for("Skillnader  1");
     ui.click("Endast skillnader");
-    ui.click("Stäng");
+    ui.key(egui::Modifiers::NONE, Key::Escape);
+    assert!(!ui.has("Jämför dokument"));
     assert_eq!(ui.text(), "ett\ntre");
     assert_eq!(std::fs::read_to_string(a).unwrap(), "ett\ntvå");
     assert_eq!(std::fs::read_to_string(b).unwrap(), "ett\ntre");

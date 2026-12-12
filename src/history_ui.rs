@@ -142,7 +142,9 @@ impl Dialog {
                     }
                     if let Some(v) = self.selected.and_then(|i| self.versions.get(i)) {
                         if self.copy_only {
-                            if ui.button(t("Spara version som…")).clicked(){action=Action::Copy(v.ts_ms);}
+                            if ui.button(t("Spara version som…")).clicked() {
+                                action = Action::Copy(v.ts_ms);
+                            }
                             return;
                         }
                         if ui.add(crate::app::quiet_button(t("Öppna som ny flik"), p).min_size(vec2(0.0, 32.0))).clicked() {

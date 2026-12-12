@@ -23,15 +23,41 @@ impl Section {
 
     fn matches(self, query: &str) -> bool {
         let options: &[&str] = match self {
-            Self::General => &["Språk", "Tema", "Ljust", "Mörkt", "Textstorlek", "Uppdateringar", "Flikar",
-                "Öppna föregående flikar vid start", "Gruppera flikar efter mapp", "Spara automatiskt", "Säkerhetskopiera osparade ändringar"],
-            Self::Editor => &["Radbrytning", "Radnummer", "Förhandsvisning bredvid texten", "Navigeringsfönster", "Mappträd"],
-            Self::Document => &["Författare", "Visa kommentarer", "Vita sidor i mörkt tema", "Ordlista", "Stavningskontroll", "Grammatik och stil", "LanguageTool"],
+            Self::General => &[
+                "Språk",
+                "Tema",
+                "Ljust",
+                "Mörkt",
+                "Textstorlek",
+                "Uppdateringar",
+                "Flikar",
+                "Öppna föregående flikar vid start",
+                "Gruppera flikar efter mapp",
+                "Spara automatiskt",
+                "Säkerhetskopiera osparade ändringar",
+            ],
+            Self::Editor => {
+                &["Radbrytning", "Radnummer", "Förhandsvisning bredvid texten", "Navigeringsfönster", "Mappträd"]
+            }
+            Self::Document => &[
+                "Författare",
+                "Visa kommentarer",
+                "Vita sidor i mörkt tema",
+                "Ordlista",
+                "Stavningskontroll",
+                "Grammatik och stil",
+                "LanguageTool",
+            ],
             Self::Pdf => &["Glöm sparade vyer", "Zoom", "Rotation"],
-            Self::Advanced => &["Visa dolda filer och mappar i mappträdet", "Rensa listan över senaste filer", "Återställ alla inställningar…"],
+            Self::Advanced => &[
+                "Visa dolda filer och mappar i mappträdet",
+                "Rensa listan över senaste filer",
+                "Återställ alla inställningar…",
+            ],
         };
-        std::iter::once(self.name()).chain(options.iter().copied()).any(|label|
-            label.to_lowercase().contains(query) || t(label).to_lowercase().contains(query))
+        std::iter::once(self.name())
+            .chain(options.iter().copied())
+            .any(|label| label.to_lowercase().contains(query) || t(label).to_lowercase().contains(query))
     }
 
     /// Svenska namnet (nyckel för `t`).
@@ -69,7 +95,12 @@ impl KladdApp {
                     Server::Custom(u) => u,
                     Server::Public => "http://localhost:8081".to_owned(),
                 };
-                Some(Window { section: s.unwrap_or(Section::General), custom_url, confirm_reset: false, search: String::new() })
+                Some(Window {
+                    section: s.unwrap_or(Section::General),
+                    custom_url,
+                    confirm_reset: false,
+                    search: String::new(),
+                })
             }
         };
     }
@@ -88,13 +119,24 @@ impl KladdApp {
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 10.0))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add(TextEdit::singleline(&mut win.search).hint_text(t("Sök i inställningar…")).desired_width(size.x - 100.));
-                    if !win.search.is_empty() && ui.button(t("Rensa")).clicked() { win.search.clear(); }
+                    ui.add(
+                        TextEdit::singleline(&mut win.search)
+                            .hint_text(t("Sök i inställningar…"))
+                            .desired_width(size.x - 100.),
+                    );
+                    if !win.search.is_empty() && ui.button(t("Rensa")).clicked() {
+                        win.search.clear();
+                    }
                 });
                 let q = win.search.trim().to_lowercase();
                 let sections: Vec<_> = Section::ALL.into_iter().filter(|s| s.matches(&q)).collect();
-                if sections.is_empty() { ui.weak(t("Ingen träff")); return; }
-                if !sections.contains(&win.section) { win.section = sections[0]; }
+                if sections.is_empty() {
+                    ui.weak(t("Ingen träff"));
+                    return;
+                }
+                if !sections.contains(&win.section) {
+                    win.section = sections[0];
+                }
                 if narrow {
                     ui.horizontal_wrapped(|ui| {
                         for &s in &sections {

@@ -25,6 +25,7 @@ pub(super) struct Tabs {
     pub(super) primary: bool,
     closed: Vec<Tab>,
     queue: VecDeque<Tab>,
+    waiting: bool,
     pending: Option<Snapshot>,
 }
 fn text_id(id: u64, pane: u8) -> Id {
@@ -86,11 +87,20 @@ impl KladdApp {
                 return;
             }
             self.tabs_state.queue.pop_front();
+            let waiting = std::mem::take(&mut self.tabs_state.waiting);
             if tab.path.is_file() {
-                self.open_path(ctx, &tab.path);
-                if self.big.is_loading(&tab.path) || self.legacy.is_converting(&tab.path) {
-                    self.tabs_state.queue.push_front(tab);
-                    return;
+                // Öppna bara en gång. Ett läsfel i bakgrundstråden får inte
+                // starta samma jobb på nytt och blockera alla följande flikar.
+                if !waiting && !self.docs.iter().any(|d| d.path.as_ref() == Some(&tab.path)) {
+                    self.open_path(ctx, &tab.path);
+                    if self.big.is_loading(&tab.path)
+                        || self.legacy.is_converting(&tab.path)
+                        || self.pending_password.is_some()
+                    {
+                        self.tabs_state.waiting = true;
+                        self.tabs_state.queue.push_front(tab);
+                        return;
+                    }
                 }
                 if let Some(doc) = self.docs.iter_mut().find(|d| d.path.as_ref() == Some(&tab.path)) {
                     let id = doc.id;

@@ -82,8 +82,8 @@ pub fn dir_for(root: &Path, path: &Path) -> PathBuf {
 
 /// Binära format (visas inte som text i diffen).
 pub fn is_binary_path(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    crate::pptx::is_ext(&ext) || crate::excel::EXTENSIONS.contains(&ext.as_str()) || matches!(ext.as_str(), "docx" | "docm" | "dotx" | "dotm" | "odt" | "ott" | "pdf")
+    let ext = crate::doc::ext_of(path);
+    ext == "pdf" || crate::doc::is_package(&ext)
 }
 
 fn version_file(dir: &Path, ts_ms: u64) -> PathBuf {
@@ -126,6 +126,29 @@ pub fn original_path(dir: &Path) -> Option<PathBuf> {
 /// Sparar en version av `path` med de sparade byten. Ger `Ok(true)` om en ny version lades till,
 /// `Ok(false)` om innehållet är identiskt med den senaste.
 pub fn record(root: &Path, path: &Path, bytes: &[u8], now_ms: u64, limits: &Limits) -> std::io::Result<bool> {
+    record_reader(root, path, std::io::Cursor::new(bytes), bytes.len() as u64, now_ms, limits)
+}
+
+fn equal_bytes(mut a: impl std::io::Read, mut b: impl std::io::Read, mut left: u64) -> bool {
+    let (mut x, mut y) = ([0; 16384], [0; 16384]);
+    while left != 0 {
+        let n = left.min(x.len() as u64) as usize;
+        if a.read_exact(&mut x[..n]).is_err() || b.read_exact(&mut y[..n]).is_err() || x[..n] != y[..n] {
+            return false;
+        }
+        left -= n as u64;
+    }
+    true
+}
+
+fn record_reader(
+    root: &Path,
+    path: &Path,
+    mut source: impl std::io::Read + std::io::Seek,
+    size: u64,
+    now_ms: u64,
+    limits: &Limits,
+) -> std::io::Result<bool> {
     let dir = dir_for(root, path);
     std::fs::create_dir_all(&dir)?;
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -136,18 +159,32 @@ pub fn record(root: &Path, path: &Path, bytes: &[u8], now_ms: u64, limits: &Limi
     }
     let versions = list_dir(&dir);
     if let Some(last) = versions.first() {
-        if last.size == bytes.len() as u64 && std::fs::read(version_file(&dir, last.ts_ms)).ok().as_deref() == Some(bytes) {
-            return Ok(false);
+        if last.size == size
+            && let Ok(previous) = std::fs::File::open(version_file(&dir, last.ts_ms))
+        {
+            if equal_bytes(&mut source, previous, size) {
+                return Ok(false);
+            }
+            source.rewind()?;
         }
     }
     // Tidsstämpeln är namnet: den får aldrig krocka med eller hamna före en äldre version.
     let newest = versions.first().map_or(0, |v| v.ts_ms);
     let ts = now_ms.max(newest + 1);
-    crate::doc::write_atomic(&version_file(&dir, ts), bytes)?;
+    crate::doc::write_atomic_with(&version_file(&dir, ts), |out| {
+        if std::io::copy(&mut source, out)? != size {
+            return Err(std::io::Error::other("Filstorleken ändrades under kopieringen"));
+        }
+        Ok(())
+    })?;
     prune_dir(&dir, now_ms, limits);
     prune_total(root, limits.max_total_bytes);
     Ok(true)
 }
+
+#[path = "history_writer.rs"]
+mod writer;
+pub use writer::Writer;
 
 /// Vilka versioner (tidsstämplar) som ska tas bort. `versions` ska vara nyast först.
 /// Den nyaste behålls alltid.

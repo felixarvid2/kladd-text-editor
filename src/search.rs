@@ -150,10 +150,21 @@ fn engine(spec: &Spec) -> Result<Engine, String> {
 impl Engine {
     /// Träffar i `hay` (tomma träffar hoppas över).
     fn find(&self, hay: &str) -> Vec<Range<usize>> {
+        self.find_limited(hay, usize::MAX)
+    }
+
+    fn find_limited(&self, hay: &str, limit: usize) -> Vec<Range<usize>> {
         match self {
             Engine::None => Vec::new(),
-            Engine::Plain(n, case) => find_all(hay, n, *case).into_iter().map(|(a, b)| a..b).collect(),
-            Engine::Re(re) => re.find_iter(hay).filter(|m| !m.is_empty()).map(|m| m.range()).collect(),
+            Engine::Plain(n, case) => {
+                let hits = if limit == usize::MAX {
+                    find_all(hay, n, *case)
+                } else {
+                    crate::highlight::find_limited(hay, n, *case, limit)
+                };
+                hits.into_iter().map(|(a, b)| a..b).collect()
+            }
+            Engine::Re(re) => re.find_iter(hay).filter(|m| !m.is_empty()).take(limit).map(|m| m.range()).collect(),
         }
     }
 
@@ -356,6 +367,22 @@ pub struct TextSearcher(Engine);
 impl TextSearcher {
     pub fn new(spec: &Spec) -> Result<Self, String> {
         engine(spec).map(Self)
+    }
+
+    /// Sök i filer behöver bara byteintervall, inga segment för ersättning.
+    pub fn file_ranges(&self, text: &str, markup: bool, limit: usize) -> Vec<Range<usize>> {
+        if !markup {
+            return self.0.find_limited(text, limit);
+        }
+        let visible = Visible::build(text, &markup::analyze(text));
+        self.0
+            .find_limited(&visible.text, limit)
+            .into_iter()
+            .filter_map(|r| {
+                let segs = visible.source_ranges(&r);
+                Some(segs.first()?.start..segs.last()?.end)
+            })
+            .collect()
     }
 
     /// Träffar som börjar i `from..to`, sökta i `from..scan_to` (så att en träff får sluta efter `to`).

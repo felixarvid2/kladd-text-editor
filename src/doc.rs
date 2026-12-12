@@ -837,29 +837,45 @@ pub(crate) fn ext_of(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-fn is_odt_ext(ext: &str) -> bool {
+pub(crate) fn is_odt_ext(ext: &str) -> bool {
     matches!(ext, "odt" | "ott")
 }
 
-fn is_word_ext(ext: &str) -> bool {
+pub(crate) fn is_word_ext(ext: &str) -> bool {
     matches!(ext, "docx" | "docm" | "dotx" | "dotm")
+}
+
+/// Dokument som öppnas som paket av Kladds specialiserade läsare.
+pub(crate) fn is_package(ext: &str) -> bool {
+    is_word_ext(ext)
+        || is_odt_ext(ext)
+        || ext == "epub"
+        || crate::pptx::is_ext(ext)
+        || crate::excel::EXTENSIONS.contains(&ext)
 }
 
 /// Skriver till en temporär fil bredvid målet och byter sedan namn,
 /// så att en krasch eller full disk aldrig lämnar en halvskriven fil.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_with(path, |f| std::io::Write::write_all(f, bytes))
+}
+
+pub(crate) fn write_atomic_with(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = target.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = dir.join(format!(".{name}.kladd-{}-{seq}.tmp", std::process::id()));
-    let mut created=false;
+    let mut created = false;
     let result = (|| {
         {
             let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-            created=true;
-            std::io::Write::write_all(&mut f, bytes)?;
+            created = true;
+            write(&mut f)?;
             f.sync_all()?;
         }
         if let Ok(meta) = std::fs::metadata(&target) {

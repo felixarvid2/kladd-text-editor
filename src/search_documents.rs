@@ -1,6 +1,6 @@
 //! Sök i filernas egna textlager. Paket ingår bara i läsläget.
 use super::*;
-use crate::document_text::{Input, Location, Part};
+use crate::document_text::{Input, Location};
 
 pub(crate) struct Documents {
     root: Option<PathBuf>,
@@ -17,29 +17,7 @@ pub(super) fn source(app: &KladdApp, root: Option<PathBuf>) -> Documents {
     Documents { root, tabs }
 }
 
-fn part_hits(part: &Part, spec: &Spec, limit: usize) -> Vec<Hit> {
-    if !matches!(part.location, Location::Markup | Location::Section(_)) {
-        let mut hits = hits_in_text(&part.text, spec).unwrap_or_default();
-        hits.truncate(limit);
-        return hits;
-    }
-    let text = &part.text;
-    let a = crate::word::markup::analyze(text);
-    let mut line = 1;
-    let mut prev = 0;
-    search::search_doc(text, &a, spec)
-        .matches
-        .into_iter()
-        .take(limit)
-        .map(|m| {
-            line += text.as_bytes()[prev..m.start].iter().filter(|&&b| b == b'\n').count();
-            prev = m.start;
-            make_hit(text, line, m.start, m.end)
-        })
-        .collect()
-}
-
-pub(super) fn run(documents: Documents, spec: &Spec, cancel: &AtomicBool, mut emit: impl FnMut(Msg)) {
+pub(super) fn run(documents: Documents, query: &search::TextSearcher, cancel: &AtomicBool, mut emit: impl FnMut(Msg)) {
     let mut total = 0;
     let mut files = 0;
     let mut skipped = 0;
@@ -56,7 +34,8 @@ pub(super) fn run(documents: Documents, spec: &Spec, cancel: &AtomicBool, mut em
             if cancel.load(Ordering::Relaxed) || total >= MAX_HITS {
                 return false;
             }
-            let hits = part_hits(&part, spec, MAX_HITS - total);
+            let markup = matches!(part.location, Location::Markup | Location::Section(_));
+            let hits = file_hits(&part.text, query, markup, MAX_HITS - total);
             if hits.is_empty() {
                 continue;
             }
@@ -164,7 +143,8 @@ mod tests {
             ],
         };
         let mut labels = Vec::new();
-        run(docs, &Spec { query: "Sök i allt".into(), ..Default::default() }, &AtomicBool::new(false), |m| {
+        let query = search::TextSearcher::new(&Spec { query: "Sök i allt".into(), ..Default::default() }).unwrap();
+        run(docs, &query, &AtomicBool::new(false), |m| {
             if let Msg::Found(f) = m {
                 labels.push(f.label)
             }

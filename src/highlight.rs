@@ -138,13 +138,19 @@ fn build_theme(p: &Palette) -> Theme {
 
 /// Hittar alla träffar av `needle` i `text` som byte-intervall.
 pub(crate) fn find_all(text: &str, needle: &str, case_sensitive: bool) -> Vec<(usize, usize)> {
+    find_limited(text, needle, case_sensitive, usize::MAX)
+}
+
+pub(crate) fn find_limited(text: &str, needle: &str, case_sensitive: bool, limit: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     if needle.is_empty() {
         return out;
     }
     if case_sensitive {
         let mut start = 0;
-        while let Some(i) = text[start..].find(needle) {
+        while out.len() < limit
+            && let Some(i) = text[start..].find(needle)
+        {
             let a = start + i;
             out.push((a, a + needle.len()));
             start = a + needle.len();
@@ -153,7 +159,7 @@ pub(crate) fn find_all(text: &str, needle: &str, case_sensitive: bool) -> Vec<(u
     }
     let needle: Vec<char> = needle.chars().flat_map(char::to_lowercase).collect();
     let mut i = 0;
-    while i < text.len() {
+    while i < text.len() && out.len() < limit {
         let mut matched = 0;
         let mut end = i;
         for c in text[i..].chars() {

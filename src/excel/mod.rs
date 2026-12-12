@@ -356,10 +356,18 @@ impl Workbook {
             .map(|s| {
                 let mut cells = Vec::new();
                 let mut text = String::new();
-                let mut positions: Vec<_> = s.cells.keys().chain(s.edits.keys()).copied().collect();
-                positions.sort_unstable();
-                positions.dedup();
-                for pos in positions {
+                // Båda kartorna är redan sorterade. Läs en ändrad cell en gång.
+                let mut edits = s.edits.keys().copied().peekable();
+                let mut original = s.cells.keys().copied().peekable();
+                while let Some(pos) = match (original.peek(), edits.peek()) {
+                    (Some(a), Some(b)) if a < b => original.next(),
+                    (Some(a), Some(b)) if a == b => {
+                        original.next();
+                        edits.next()
+                    }
+                    (_, Some(_)) => edits.next(),
+                    _ => original.next(),
+                } {
                     let (value, _) = s.display(pos, self.revision != 0);
                     if value.is_empty() {
                         continue;
