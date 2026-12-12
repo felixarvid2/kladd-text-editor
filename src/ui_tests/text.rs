@@ -295,7 +295,9 @@ fn tabs_new_switch_and_close_with_discard() {
     assert_eq!(ui.text(), "första");
 
     // Stäng den osparade fliken: frågan visas och "Släng ändringar" stänger utan att spara.
-    ui.click("Inte sparad än");
+    // Flikar har eget namn och roll. "Inte sparad än" är verktygstipset.
+    assert_eq!(ui.h.query_all_by_role(egui::accesskit::Role::Tab).count(), 2);
+    ui.click_nth_role(egui::accesskit::Role::Tab, 1);
     assert_eq!(ui.app().active, 1);
     ui.key(CTRL, Key::W);
     assert!(ui.has("Släng ändringar"), "frågan om osparade ändringar visas");

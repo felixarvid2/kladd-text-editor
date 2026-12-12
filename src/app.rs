@@ -1934,7 +1934,7 @@ impl KladdApp {
             let resp = resp.on_hover_text(
                 doc.path.as_ref().map_or_else(|| t("Inte sparad än").to_owned(), |p| p.display().to_string()),
             );
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Tab, true, doc.title()));
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, active, doc.title()));
             resp.context_menu(|ui| {
                 if ui.button(if pinned { t("Lossa flik") } else { t("Fäst flik") }).clicked() {
                     if pinned {
