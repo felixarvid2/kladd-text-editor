@@ -3,7 +3,6 @@
 //! Koordinater: alla rektanglar och y-värden är *visningspunkter*: origo uppe till vänster i sidans
 //! beskärningsruta (`/CropBox`, annars `/MediaBox`) efter sidans `/Rotate`, y nedåt, 1 enhet = 1 pt.
 //! Användarens extra vyrotation läggs på av visaren, inte här.
-#![allow(dead_code)]
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::collections::{HashMap, HashSet};

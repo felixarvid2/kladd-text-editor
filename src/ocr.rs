@@ -3,7 +3,6 @@
 //! den renderade sidan med TSV-utdata och tolkar orden med rutor och säkerhet till rader och stycken.
 //! Allt som startar en process ska köras i en bakgrundstråd (UI:t får aldrig vänta på Tesseract).
 
-#![allow(dead_code)]
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -118,6 +117,7 @@ pub fn paragraphs(words: &[Word]) -> Vec<Paragraph> {
     out
 }
 
+#[cfg(test)]
 /// Alla rader i sidan (för sökbart textlager).
 pub fn lines(words: &[Word]) -> Vec<Line> {
     paragraphs(words).into_iter().flat_map(|p| p.lines).collect()

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use egui::{Align2, Color32, Context, FontFamily, FontId, Rect, Stroke, pos2, vec2};
+use egui::{Align2, Context, vec2};
 
 use crate::theme::Palette;
 use crate::{i18n::t, tf};
@@ -353,23 +353,14 @@ impl State {
             .anchor(Align2::LEFT_BOTTOM, vec2(16.0, -44.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                let font = FontId::new(13.0, FontFamily::Proportional);
                 let msg = if j.stage.load(Ordering::Relaxed) == STAGE_SOFFICE {
                     tf!("Konverterar {name} med LibreOffice … {s} s", name = name, s = secs)
                 } else {
                     tf!("Läser {name} … {s} s", name = name, s = secs)
                 };
-                let galley = ui.painter().layout_no_wrap(msg, font, p.text);
-                let size = vec2(galley.size().x.max(220.0) + 24.0, galley.size().y + 30.0);
-                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                ui.painter().rect_filled(rect, 8.0, p.surface);
-                ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
-                ui.painter().galley(pos2(rect.left() + 12.0, rect.top() + 8.0), galley, p.text);
-                let bar = Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 12.0), vec2(size.x - 24.0, 4.0));
-                ui.painter().rect_filled(bar, 2.0, Color32::from_rgba_unmultiplied(128, 128, 128, 60));
                 // Vet inte hur lång tid det tar: stapeln visar tiden mot tidsgränsen.
                 let frac = (j.started.elapsed().as_secs_f32() / TIMEOUT.as_secs_f32()).clamp(0.02, 1.0);
-                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, 4.0)), 2.0, p.accent);
+                crate::bigfiles::progress_card(ui, p, msg, frac);
             });
     }
 }

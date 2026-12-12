@@ -5,7 +5,6 @@
 //! formatering som gäller vid markören (`active`) och hur knapparna ändrar texten
 //! (`toggle_inline`, `set_block`, `insert_table`). Alla offset är byteoffset och landar alltid
 //! på teckengränser.
-#![allow(dead_code)]
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -1059,6 +1058,7 @@ fn md_image(img: &ImageRef) -> String {
     format!("![{alt}]({src})")
 }
 
+#[cfg(test)]
 /// Bilden vid `pos`: biten som innehåller `pos`, annars biten som slutar där (markören direkt efter).
 pub fn image_at(text: &str, a: &Analysis, pos: usize) -> Option<(Range<usize>, ImageRef)> {
     let pos = floor_boundary(text, pos);
@@ -3674,6 +3674,7 @@ pub fn insert_endnote(text: &str, caret: usize) -> Edit {
     Edit { sel: at..at, text: out }
 }
 
+#[cfg(test)]
 /// Tar bort slutnoten `label` (som `delete_footnote`; etiketterna är olika för fotnoter och slutnoter).
 pub fn delete_endnote(text: &str, label: &str) -> String {
     delete_footnote(text, label)

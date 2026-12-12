@@ -53,8 +53,8 @@ fn presets() -> &'static HashMap<String, Node> {
     })
 }
 
+#[cfg(test)]
 /// Finns en förinställd form med namnet?
-#[allow(dead_code)]
 pub fn has_preset(name: &str) -> bool {
     presets().contains_key(name)
 }

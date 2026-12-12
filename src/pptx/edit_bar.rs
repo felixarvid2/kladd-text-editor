@@ -4,7 +4,7 @@
 //! markören) eller, när bara formen är markerad, all text i den. Själva ändringarna görs i
 //! `edit_format.rs`.
 
-use egui::{Align, Color32, Frame, Id, Key, Layout, Margin, Panel, Popup, Stroke, TextEdit, Ui};
+use egui::{Align, Color32, Id, Key, Layout, Margin, Popup, TextEdit, Ui};
 
 use super::edit_format::TextColor;
 use super::edit_ops::Kind;
@@ -15,7 +15,7 @@ use super::text::Align as TAlign;
 use super::view::PptxTab;
 use crate::i18n::t;
 use crate::icons::{self, Icon};
-use crate::pdfview::chrome::{BAR_H, G, bar_divider, tool_btn};
+use crate::pdfview::chrome::{G, bar_divider, bar_panel, bar_rule, tool_btn};
 use crate::theme::Palette;
 
 /// Formatet vid markören (eller i första körningen när bara formen är markerad).
@@ -205,14 +205,9 @@ impl PptxTab {
             ]
         };
         let mut act: Vec<Act> = Vec::new();
-        Panel::top("kladd-pptx-format")
-            .exact_size(BAR_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::NONE.fill(p.chrome).inner_margin(Margin::symmetric(12, 5)))
+        bar_panel("kladd-pptx-format", p)
             .show(ui, |ui| {
-                let r = ui.max_rect();
-                ui.painter().hline((r.left() - 12.0)..=(r.right() + 12.0), r.bottom() + 5.0, Stroke::new(1.0, p.line));
+                bar_rule(ui, p);
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     // Typsnitt: temats rubrik- och brödtextfonter först, sedan systemets.

@@ -7,6 +7,7 @@
 
 use super::build::{Builder, u16_at};
 use super::chars;
+use super::wp6::attr;
 use crate::legacy::model::*;
 
 /// Storlek (inklusive koden) för koderna 0xC0–0xCF.
@@ -83,25 +84,6 @@ fn sub_document(st: &State<'_>, d: &[u8]) -> Option<Vec<Block>> {
     let blocks = sub.b.finish_blocks();
     let any = blocks.iter().any(|bl| !matches!(bl, Block::Para(p) if p.content.is_empty()));
     any.then_some(blocks)
-}
-
-fn attr(b: &mut Builder, a: u8, on: bool) {
-    if a <= 4 {
-        b.relative_size(a, on);
-        return;
-    }
-    let rp = &mut b.rp;
-    match a {
-        5 => rp.superscript = on,
-        6 => rp.subscript = on,
-        8 => rp.italic = on,
-        11 => rp.double_underline = on,
-        12 => rp.bold = on,
-        13 => rp.strike = on,
-        14 => rp.underline = on,
-        15 => rp.small_caps = on,
-        _ => {}
-    }
 }
 
 fn parse(st: &mut State<'_>, d: &[u8]) {

@@ -45,7 +45,7 @@ fn words(md: &str) -> Vec<String> {
 }
 
 /// Längsta gemensamma delföljd (ord), begränsad för stora filer.
-fn lcs(a: &[String], b: &[String]) -> usize {
+pub(crate) fn lcs(a: &[String], b: &[String]) -> usize {
     let (a, b) = (&a[..a.len().min(6000)], &b[..b.len().min(6000)]);
     let mut prev = vec![0u32; b.len() + 1];
     let mut cur = vec![0u32; b.len() + 1];

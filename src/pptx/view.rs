@@ -23,7 +23,7 @@ use super::slideshow::Show;
 use super::Deck;
 use crate::i18n::t;
 use crate::icons::{self, Icon};
-use crate::pdfview::chrome::{BAR_H, G, bar_divider, menu_heading, menu_trigger, tool_btn};
+use crate::pdfview::chrome::{G, bar_divider, bar_panel, bar_rule, menu_heading, menu_trigger, tool_btn};
 use crate::tf;
 use crate::theme::{self, Palette};
 
@@ -615,12 +615,7 @@ impl PptxTab {
         let mut step: Option<bool> = None;
         let mut close = false;
         egui::Area::new(Id::unique("kladd-pptx-find")).order(Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
-            Frame::NONE
-                .fill(p.surface)
-                .stroke(Stroke::new(1.0, p.line))
-                .corner_radius(11)
-                .inner_margin(Margin::same(8))
-                .shadow(ui.visuals().popup_shadow)
+            crate::theme::popup_frame(p, ui)
                 .show(ui, |ui| {
                     ui.set_width(width - 16.0);
                     ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
@@ -988,14 +983,9 @@ impl PptxTab {
         let ctx = ui.ctx().clone();
         let mut act = None;
         let n = self.count();
-        Panel::top("kladd-pptx-bar")
-            .exact_size(BAR_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::NONE.fill(p.chrome).inner_margin(Margin::symmetric(12, 5)))
+        bar_panel("kladd-pptx-bar", p)
             .show(ui, |ui| {
-                let r = ui.max_rect();
-                ui.painter().hline((r.left() - 12.0)..=(r.right() + 12.0), r.bottom() + 5.0, Stroke::new(1.0, p.line));
+                bar_rule(ui, p);
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let cur = self.current;

@@ -15,6 +15,7 @@ use egui::{
 
 use super::layout::px;
 use super::markup::{self, Align as HAlign, DocDefaults};
+#[cfg(test)]
 use super::fnotes::{NoteFlow, NoteSpec, PageNotes};
 use super::secpages::PageBox;
 use crate::app::{KladdApp, quiet_button};
@@ -98,6 +99,7 @@ impl Geom {
     }
 }
 
+#[cfg(test)]
 /// Flyttar ner rader som inte ryms på sin sida så att de börjar överst på nästa sida. Rader
 /// delas aldrig; en rad som är högre än en sida står ensam på sin. Galleriets y = 0 är textytans
 /// överkant på första sidan. `groups` är radintervall (stigande, utan överlapp) som hör ihop och
@@ -110,12 +112,14 @@ pub fn paginate(g: &mut Galley, geom: &Geom, ppp: f32, floats: &[(usize, f32)], 
     paginate_breaks(g, geom, ppp, floats, groups, &[]);
 }
 
+#[cfg(test)]
 /// Som `paginate`, men raderna i `breaks` (stigande; sidbrytningsraderna, `<!-- kladd: sidbrytning -->`)
 /// börjar alltid en ny sida om den nuvarande har innehåll.
 pub fn paginate_breaks(g: &mut Galley, geom: &Geom, ppp: f32, floats: &[(usize, f32)], groups: &[std::ops::Range<usize>], breaks: &[usize]) {
     paginate_notes(g, geom, ppp, floats, groups, breaks, &NoteSpec::default());
 }
 
+#[cfg(test)]
 /// Som `paginate_breaks`, men med plats längst ned på sidorna för fotnoterna i `notes` (en rad med en
 /// referens flyttas till nästa sida om inte både raden och noten ryms). Ger fotnoterna per sida.
 #[allow(clippy::too_many_arguments)]
@@ -371,9 +375,28 @@ fn align_row(ui: &mut Ui, id: &str, value: &mut HAlign) {
     });
 }
 
-enum Act {
+pub(super) enum Act {
     Ok,
     Cancel,
+}
+
+/// OK (accent) och Avbryt längst ned i en dialog, högerställda; ger det som klickades.
+pub(super) fn ok_cancel(ui: &mut Ui, p: &Palette) -> Option<Act> {
+    let mut act = None;
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let ok = egui::Button::new(RichText::new(t("OK")).font(FontId::new(13.5, theme::medium())).color(p.on_accent))
+            .fill(p.accent)
+            .stroke(Stroke::NONE)
+            .min_size(vec2(84.0, 32.0));
+        if ui.add(ok).clicked() {
+            act = Some(Act::Ok);
+        }
+        if ui.add(quiet_button(t("Avbryt"), p).min_size(vec2(0.0, 32.0))).clicked() {
+            act = Some(Act::Cancel);
+        }
+    });
+    act
 }
 
 impl KladdApp {
@@ -477,19 +500,9 @@ impl KladdApp {
                     d.footer_align = HAlign::Center;
                 }
                 ui.add_space(20.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let ok = egui::Button::new(RichText::new(t("OK")).font(FontId::new(13.5, theme::medium())).color(p.on_accent))
-                        .fill(p.accent)
-                        .stroke(Stroke::NONE)
-                        .min_size(vec2(84.0, 32.0));
-                    if ui.add(ok).clicked() {
-                        act = Some(Act::Ok);
-                    }
-                    if ui.add(quiet_button(t("Avbryt"), p).min_size(vec2(0.0, 32.0))).clicked() {
-                        act = Some(Act::Cancel);
-                    }
-                });
+                if let Some(a) = ok_cancel(ui, p) {
+                    act = Some(a);
+                }
             });
         if modal.should_close() && act.is_none() {
             act = Some(Act::Cancel);

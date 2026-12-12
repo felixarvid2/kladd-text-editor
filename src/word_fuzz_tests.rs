@@ -34,7 +34,7 @@ fn corpus(kind: Kind) -> Vec<PathBuf> {
     v
 }
 
-fn read_zip(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+pub(crate) fn read_zip(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
     let mut out = Vec::new();
     for i in 0..z.len() {
@@ -816,7 +816,7 @@ fn display(md: &str) {
 
 static PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-fn vm_hwm_kb() -> u64 {
+pub(crate) fn vm_hwm_kb() -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM:")).and_then(|l| l.split_whitespace().nth(1).and_then(|v| v.parse().ok())))

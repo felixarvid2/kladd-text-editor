@@ -9,7 +9,6 @@
 //! - Dokumentets grundformat, första raden:
 //!   `<!-- kladd: font-family: "Times New Roman"; font-size: 12pt -->`.
 //!   Saknas raden gäller Calibri 11 pt.
-#![allow(dead_code)]
 
 mod formatmall;
 pub mod titles;
@@ -249,6 +248,7 @@ pub const A4: (f32, f32) = (595.28, 841.89);
 pub const DEFAULT_MARGIN: f32 = 72.0;
 
 impl DocDefaults {
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.to_comment().is_empty()
     }
@@ -286,12 +286,14 @@ impl DocDefaults {
         self.header_first.is_some() || self.footer_first.is_some()
     }
 
+    #[cfg(test)]
     /// Mallen för sidhuvudet på sida `page` (0-baserad); `None` om sidan saknar sidhuvud.
     pub fn header_template(&self, page: usize) -> Option<&str> {
         let t = if page == 0 && self.different_first() { self.header_first.as_deref() } else { self.header.as_deref() };
         t.filter(|t| !t.is_empty())
     }
 
+    #[cfg(test)]
     /// Mallen för sidfoten på sida `page` (0-baserad); `None` om sidan saknar sidfot.
     pub fn footer_template(&self, page: usize) -> Option<&str> {
         let t = if page == 0 && self.different_first() { self.footer_first.as_deref() } else { self.footer.as_deref() };
@@ -464,6 +466,7 @@ pub const FIELD_NAMES: [(&str, &str); 5] = [
     ("{fil}", "Filnamn"),
 ];
 
+#[cfg(test)]
 /// Text i sidhuvud eller sidfot med fälten ifyllda. `\|` blir ett vanligt `|`. Se `crate::hf::fill`.
 pub fn fill_fields(template: &str, f: &Fields) -> String {
     crate::hf::fill(template, f)

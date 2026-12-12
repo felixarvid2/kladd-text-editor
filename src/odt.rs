@@ -31,11 +31,12 @@
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Cursor, Read, Write};
 
-use pulldown_cmark::{Event as MdEvent, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event as MdEvent, Options, Parser, Tag, TagEnd};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
-use crate::docx::{escape_inline, escape_line_start, image_ext, is_supported_image, wrap, Image, Loaded, Written, IMAGE_SCHEME};
+use crate::docx::{escape_inline, escape_line_start, image_ext, is_supported_image, set_align, text_of, wrap, wrap_tag, Image, Loaded, Written, IMAGE_SCHEME};
+use crate::pdf_write::heading_num;
 use crate::review::{self, CommentRec, RevKind, RevRec};
 use crate::word::sections;
 use crate::style::titles::{self, TitleKind};
@@ -92,27 +93,6 @@ impl Node {
             }
         }
         s
-    }
-}
-
-fn text_of(ev: &Event<'_>) -> String {
-    match ev {
-        Event::Text(t) => t.xml10_content().map(|c| c.into_owned()).unwrap_or_default(),
-        Event::CData(t) => String::from_utf8_lossy(t).into_owned(),
-        Event::GeneralRef(r) => {
-            if let Ok(Some(c)) = r.resolve_char_ref() {
-                return c.to_string();
-            }
-            match r.decode().as_deref() {
-                Ok("amp") => "&".into(),
-                Ok("lt") => "<".into(),
-                Ok("gt") => ">".into(),
-                Ok("quot") => "\"".into(),
-                Ok("apos") => "'".into(),
-                _ => String::new(),
-            }
-        }
-        _ => String::new(),
     }
 }
 
@@ -1973,15 +1953,6 @@ impl<'s, 'b> Rd<'s, 'b> {
     }
 }
 
-fn wrap_tag(text: &str, open: &str, close: &str) -> String {
-    let start = text.len() - text.trim_start().len();
-    let end = text.trim_end().len();
-    if start >= end {
-        return text.to_owned();
-    }
-    format!("{}{open}{}{close}{}", &text[..start], &text[start..end], &text[end..])
-}
-
 fn inline_md(run: &Run) -> String {
     if run.raw {
         return run.text.clone();
@@ -2065,25 +2036,6 @@ fn para_md(p: &Para) -> String {
         })
         .collect();
     lines.join("\n").trim_matches('\n').to_owned()
-}
-
-fn set_align(out: &mut String, cur: &mut Align, new: Align) {
-    if *cur == new {
-        return;
-    }
-    if *cur != Align::Left {
-        out.push_str("\n\n</div>");
-    }
-    if new != Align::Left {
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        out.push_str(&style::div_open(new));
-        out.push_str("\n\n");
-    } else if !out.is_empty() {
-        out.push_str("\n\n");
-    }
-    *cur = new;
 }
 
 /// `text_w` är textytans bredd i pt: tabeller som är klart smalare får automatisk bredd.
@@ -2504,17 +2456,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, String> {
 
 fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c if (c as u32) < 0x20 && c != '\t' && c != '\n' && c != '\r' => {}
-            '\u{FFFE}' | '\u{FFFF}' => {}
-            c => out.push(c),
-        }
-    }
+    crate::docx::xml_escape(s, &mut out);
     out
 }
 
@@ -2777,17 +2719,6 @@ struct ReviewWr {
     ended: std::collections::HashSet<u32>,
     /// Svar (delar förälderns område och får ingen egen slutmarkör).
     replies: std::collections::HashSet<u32>,
-}
-
-fn heading_num(level: HeadingLevel) -> u8 {
-    match level {
-        HeadingLevel::H1 => 1,
-        HeadingLevel::H2 => 2,
-        HeadingLevel::H3 => 3,
-        HeadingLevel::H4 => 4,
-        HeadingLevel::H5 => 5,
-        HeadingLevel::H6 => 6,
-    }
 }
 
 fn list_style_xml(name: &str, ordered: bool, start: u64) -> String {
@@ -4129,20 +4060,7 @@ const NS: &str = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.
 const XML_DECL: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
 
 fn now_w3cdtf() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
-    let days = secs.div_euclid(86_400);
-    let rem = secs.rem_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+    crate::docx::now_w3cdtf().trim_end_matches('Z').to_owned()
 }
 
 /// Sidhuvudets eller sidfotens innehåll: text och fälten (`{sida}` …) som ODF-fält.
@@ -5363,6 +5281,29 @@ Slut.
         assert!(content.contains("fo:border-top=\"none\""), "{content}");
         assert!(content.contains("table:style-name=\"Tabell1.R0C0\""), "{content}");
     }
+}
+
+#[cfg(test)]
+pub(crate) fn part(bytes: &[u8], name: &str) -> String {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut s = String::new();
+    z.by_name(name).unwrap().read_to_string(&mut s).unwrap();
+    s
+}
+
+#[cfg(test)]
+fn make(content: &str) -> Vec<u8> {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        z.start_file("mimetype", o).unwrap();
+        z.write_all(MIME.as_bytes()).unwrap();
+        z.start_file("content.xml", o).unwrap();
+        z.write_all(content.as_bytes()).unwrap();
+        z.finish().unwrap();
+    }
+    buf.into_inner()
 }
 
 #[cfg(test)]

@@ -12,15 +12,6 @@ fn lay(md: &str) -> Layout<'static> {
     lay
 }
 
-fn texts(ops: &[Op]) -> Vec<(f32, f32, String)> {
-    ops.iter()
-        .filter_map(|o| match o {
-            Op::Text { x, y, text, .. } => Some((*x, *y, text.clone())),
-            _ => None,
-        })
-        .collect()
-}
-
 fn filler(n: usize) -> String {
     (0..n).map(|i| format!("Stycke {i} med så pass mycket text att det blir flera rader i en smal spalt och inte bara en. Mer text för att fylla ut.\n\n")).collect()
 }

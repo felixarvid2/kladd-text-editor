@@ -8,20 +8,6 @@ fn content_of(bytes: &[u8]) -> String {
     s
 }
 
-fn make(content: &str) -> Vec<u8> {
-    let mut buf = Cursor::new(Vec::new());
-    {
-        let mut z = zip::ZipWriter::new(&mut buf);
-        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        z.start_file("mimetype", o).unwrap();
-        z.write_all(MIME.as_bytes()).unwrap();
-        z.start_file("content.xml", o).unwrap();
-        z.write_all(content.as_bytes()).unwrap();
-        z.finish().unwrap();
-    }
-    buf.into_inner()
-}
-
 #[test]
 fn writes_text_note_with_citation_and_body() {
     let md = "Första[^1] och andra[^2].\n\n[^1]: Ett *kursiv*.\n[^2]: Två **fet** och [länk](https://exempel.se).\n";

@@ -11,9 +11,6 @@ pub enum Icon {
     Menu,
     Moon,
     Sun,
-    // Förhandsvisningsknappen använder sidikonen sedan läsläget kom; ikonen sparas.
-    #[allow(dead_code)]
-    Split,
     ChevronUp,
     ChevronDown,
     CaseSensitive,
@@ -24,14 +21,6 @@ pub enum Icon {
     BulletList,
     NumberedList,
     Quote,
-    // Bild, tabell, fotnot och innehållsförteckning ligger i menyn Infoga, ikonerna sparas.
-    #[allow(dead_code)]
-    Image,
-    #[allow(dead_code)]
-    Table,
-    /// Fotnot: ett stort A med en upphöjd etta.
-    #[allow(dead_code)]
-    Footnote,
     TableRowAbove,
     TableRowBelow,
     TableColLeft,
@@ -60,9 +49,6 @@ pub enum Icon {
     WrapRight,
     /// Rubrikträd (navigeringsfönstret).
     Outline,
-    /// Innehållsförteckning: rader med sidnummer till höger.
-    #[allow(dead_code)]
-    Toc,
 }
 
 pub fn paint(painter: &Painter, icon: Icon, c: Pos2, color: Color32, bg: Color32) {
@@ -93,11 +79,6 @@ pub fn paint(painter: &Painter, icon: Icon, c: Pos2, color: Color32, bg: Color32
                 let d = Vec2::angled(a);
                 painter.line_segment([c + d * 5.8, c + d * 7.6], s);
             }
-        }
-        Icon::Split => {
-            let r = Rect::from_center_size(c, vec2(14.0, 11.0));
-            painter.rect_stroke(r, 2.5, s, egui::StrokeKind::Middle);
-            painter.line_segment([pos2(c.x, r.top()), pos2(c.x, r.bottom())], s);
         }
         Icon::ChevronUp => {
             painter.line_segment([c + vec2(-4.5, 2.5), c + vec2(0.0, -2.0)], s);
@@ -192,14 +173,6 @@ pub fn paint(painter: &Painter, icon: Icon, c: Pos2, color: Color32, bg: Color32
                 painter.line_segment([c + vec2(x0, dy), c + vec2(x0 + w, dy)], s);
             }
         }
-        Icon::Toc => {
-            // Rader med punktlinjer och korta sidnummer längst till höger.
-            for dy in [-4.5, 0.0, 4.5] {
-                painter.line_segment([c + vec2(-6.5, dy), c + vec2(0.5, dy)], s);
-                painter.circle_filled(c + vec2(2.5, dy + 0.6), 0.6, color);
-                painter.line_segment([c + vec2(4.5, dy), c + vec2(6.5, dy)], s);
-            }
-        }
         Icon::BulletList => {
             for dy in [-4.5, 0.0, 4.5] {
                 painter.circle_filled(c + vec2(-5.5, dy), 1.25, color);
@@ -228,31 +201,6 @@ pub fn paint(painter: &Painter, icon: Icon, c: Pos2, color: Color32, bg: Color32
             painter.line_segment([c + vec2(-2.5, -4.0), c + vec2(6.5, -4.0)], s);
             painter.line_segment([c + vec2(-2.5, 0.0), c + vec2(6.5, 0.0)], s);
             painter.line_segment([c + vec2(-2.5, 4.0), c + vec2(3.0, 4.0)], s);
-        }
-        Icon::Image => {
-            let r = Rect::from_center_size(c, vec2(14.0, 11.0));
-            painter.rect_stroke(r, 2.0, s, egui::StrokeKind::Middle);
-            painter.circle_filled(c + vec2(2.8, -1.8), 1.3, color);
-            let m = [
-                c + vec2(-5.0, 3.2),
-                c + vec2(-1.6, -1.0),
-                c + vec2(0.6, 1.8),
-                c + vec2(2.0, 0.6),
-                c + vec2(5.0, 3.2),
-            ];
-            for w in m.windows(2) {
-                painter.line_segment([w[0], w[1]], s);
-            }
-        }
-        Icon::Footnote => {
-            painter.text(c + vec2(-2.5, 1.5), egui::Align2::CENTER_CENTER, "A", egui::FontId::new(12.5, crate::theme::medium()), color);
-            painter.text(c + vec2(5.0, -4.5), egui::Align2::CENTER_CENTER, "1", egui::FontId::new(8.5, crate::theme::medium()), color);
-        }
-        Icon::Table => {
-            let r = Rect::from_center_size(c, vec2(13.0, 12.0));
-            painter.rect_stroke(r, 1.5, s, egui::StrokeKind::Middle);
-            painter.line_segment([pos2(c.x, r.top()), pos2(c.x, r.bottom())], s);
-            painter.line_segment([pos2(r.left(), c.y), pos2(r.right(), c.y)], s);
         }
         Icon::TableRowAbove | Icon::TableRowBelow | Icon::TableColLeft | Icon::TableColRight => {
             // Litet rutnät med ett plustecken på den sida där det nya kommer.

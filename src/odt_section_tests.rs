@@ -2,13 +2,6 @@
 use super::*;
 use crate::word::sections::SectionProps;
 
-fn part(bytes: &[u8], name: &str) -> String {
-    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut s = String::new();
-    z.by_name(name).unwrap().read_to_string(&mut s).unwrap();
-    s
-}
-
 fn marks(md: &str) -> Vec<SectionProps> {
     md.lines().filter_map(SectionProps::from_comment).collect()
 }

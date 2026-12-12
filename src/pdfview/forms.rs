@@ -64,6 +64,7 @@ pub struct Widget {
 pub struct Field {
     /// Objektet som bär `/V` (fältet, inte alltid widgeten).
     pub id: ObjectId,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub name: String,
     pub kind: Kind,
     pub read_only: bool,
@@ -108,10 +109,6 @@ pub fn read_fields(bytes: &[u8], password: Option<&str>) -> Vec<Field> {
         read_doc(&doc)
     }))
     .unwrap_or_default()
-}
-
-fn dict_of<'a>(doc: &'a Document, o: &'a Object) -> Option<&'a Dictionary> {
-    doc.dereference(o).ok()?.1.as_dict().ok()
 }
 
 fn deref<'a>(doc: &'a Document, d: &'a Dictionary, key: &[u8]) -> Option<&'a Object> {
@@ -871,43 +868,13 @@ impl FormState {
         !self.fields.is_empty()
     }
 
-    pub fn fields(&self) -> &[Field] {
-        &self.fields
-    }
-
-    pub fn values(&self) -> &[Value] {
-        &self.values
-    }
-
     pub fn dirty(&self) -> bool {
         self.values != self.initial
-    }
-
-    /// Ett fält är öppet för redigering.
-    pub fn editing(&self) -> bool {
-        self.active.is_some()
     }
 
     /// De ändrade fälten, klara för `apply`.
     pub fn changes(&self) -> Vec<(ObjectId, Value)> {
         (0..self.fields.len()).filter(|&i| self.values[i] != self.initial[i]).map(|i| (self.fields[i].id, self.values[i].clone())).collect()
-    }
-
-    pub fn set_value(&mut self, field: usize, v: Value) {
-        if let Some(slot) = self.values.get_mut(field) {
-            *slot = v;
-        }
-    }
-
-    pub fn activate(&mut self, field: usize, widget: usize) {
-        if self.fields.get(field).is_some_and(|f| f.widgets.get(widget).is_some() && !f.read_only) {
-            self.active = Some((field, widget));
-            self.grab_focus = true;
-        }
-    }
-
-    pub fn deactivate(&mut self) {
-        self.active = None;
     }
 
     /// Flyttar till nästa (eller föregående) fält i Tab-ordningen.

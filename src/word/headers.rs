@@ -7,11 +7,11 @@
 //! på samma sätt som "Sidinställningar".
 
 use egui::{
-    Align, Color32, FontFamily, FontId, Frame, Id, Layout, Margin, Painter, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
+    Color32, FontFamily, FontId, Frame, Id, Margin, Painter, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
 };
 
 use super::markup::{self, DocDefaults};
-use super::pages::{Geom, set_defaults_line};
+use super::pages::{Act, Geom, ok_cancel, set_defaults_line};
 use crate::app::{KladdApp, quiet_button};
 use crate::i18n::t;
 use crate::style::{self, Fields};
@@ -413,11 +413,6 @@ fn join_with_align(p: &Row, align: markup::Align) -> String {
     t
 }
 
-enum Act {
-    Ok,
-    Cancel,
-}
-
 /// Förhandsvisningen av en rad: vänster, mitten och höger med körningarnas formatering (fet, kursiv,
 /// understruken, färg och storlek ovanpå `header-style`).
 fn preview_job(row: &Row, f: &Fields, base: &DocDefaults, footer: bool, p: &Palette) -> egui::text::LayoutJob {
@@ -688,19 +683,9 @@ impl KladdApp {
                     ui.label(preview_job(row, &f, &d.base, d.footer, p));
                 }
                 ui.add_space(20.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let ok = egui::Button::new(RichText::new(t("OK")).font(FontId::new(13.5, theme::medium())).color(p.on_accent))
-                        .fill(p.accent)
-                        .stroke(Stroke::NONE)
-                        .min_size(vec2(84.0, 32.0));
-                    if ui.add(ok).clicked() {
-                        act = Some(Act::Ok);
-                    }
-                    if ui.add(quiet_button(t("Avbryt"), p).min_size(vec2(0.0, 32.0))).clicked() {
-                        act = Some(Act::Cancel);
-                    }
-                });
+                if let Some(a) = ok_cancel(ui, p) {
+                    act = Some(a);
+                }
             });
         if modal.should_close() && act.is_none() {
             act = Some(Act::Cancel);

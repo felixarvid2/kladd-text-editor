@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use egui::{Color32, FontFamily, FontId, Galley};
 
-use super::{layout, markup, pages};
+use super::{float_layout_tests::row_end, layout, markup, pages};
 use crate::theme;
 
 const LONG: &str = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat";
@@ -29,11 +29,6 @@ fn lay(text: &str, wrap: f32, geom: Option<&pages::Geom>) -> Arc<Galley> {
         std::mem::forget(out);
     }
     res.unwrap()
-}
-
-fn row_end(g: &Galley, i: usize) -> f32 {
-    let r = &g.rows[i];
-    r.pos.x + r.row.glyphs.iter().rposition(|c| !c.chr.is_whitespace()).map_or(0.0, |k| r.row.glyphs[k].max_x())
 }
 
 fn chars(g: &Galley) -> usize {

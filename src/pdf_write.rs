@@ -483,7 +483,7 @@ const SUBTITLE_LEVEL: u8 = 101;
 const FIGURE_LEVEL: u8 = 110;
 const TABLE_LEVEL: u8 = 111;
 
-fn heading_num(level: HeadingLevel) -> u8 {
+pub(crate) fn heading_num(level: HeadingLevel) -> u8 {
     match level {
         HeadingLevel::H1 => 1,
         HeadingLevel::H2 => 2,
@@ -3618,15 +3618,6 @@ mod tests {
         (lay, d)
     }
 
-    fn texts(ops: &[Op]) -> Vec<(f32, f32, String)> {
-        ops.iter()
-            .filter_map(|o| match o {
-                Op::Text { x, y, text, .. } => Some((*x, *y, text.clone())),
-                _ => None,
-            })
-            .collect()
-    }
-
     fn png(w: u32, h: u32) -> Vec<u8> {
         let mut out = Vec::new();
         image::DynamicImage::ImageRgba8(image::RgbaImage::new(w, h))
@@ -3876,6 +3867,16 @@ mod manual {
 #[cfg(test)]
 #[path = "pdf_fn_tests.rs"]
 mod fn_tests;
+
+#[cfg(test)]
+fn texts(ops: &[Op]) -> Vec<(f32, f32, String)> {
+    ops.iter()
+        .filter_map(|o| match o {
+            Op::Text { x, y, text, .. } => Some((*x, *y, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
 
 #[cfg(test)]
 #[path = "pdf_section_tests.rs"]

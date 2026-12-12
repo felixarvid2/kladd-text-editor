@@ -63,12 +63,10 @@ impl Affine {
     }
 
     /// Ungefärlig skalfaktor (för linjebredder).
-    #[allow(dead_code)]
     pub fn scale_factor(&self) -> f32 {
         ((self.a * self.d - self.b * self.c).abs()).sqrt()
     }
 
-    #[allow(dead_code)]
     pub fn invert(&self) -> Option<Affine> {
         let det = self.a * self.d - self.b * self.c;
         if det.abs() < 1e-12 {
@@ -162,7 +160,6 @@ impl Path {
     }
 
     /// Omslutande rektangel (x0, y0, x1, y1) över alla punkter (kontrollpunkter inräknade).
-    #[allow(dead_code)]
     pub fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
         let mut b: Option<(f32, f32, f32, f32)> = None;
         let mut add = |x: f32, y: f32| {
@@ -257,7 +254,6 @@ pub struct ImageData {
     pub height: u32,
     pub rgba: Vec<u8>,
     /// Originalfilen om den är JPEG (läggs in orörd i PDF:en).
-    #[allow(dead_code)]
     pub jpeg: Option<Vec<u8>>,
     /// Förmultiplicerad pixmap för rastret (skapas vid första användning).
     pub(crate) pixmap: OnceLock<Option<resvg::tiny_skia::Pixmap>>,
@@ -282,7 +278,6 @@ pub struct PlacedGlyph {
     pub x: f32,
     pub y: f32,
     /// Framflyttning (för PDF:ens textlager).
-    #[allow(dead_code)]
     pub advance: f32,
     /// Teckenets nummer i stycket (0-baserat, räknat över alla körningar; `NO_CHAR` för punkter och
     /// glyfer utan text). Används av animeringar bokstav för bokstav (`anim_layers.rs`); ritningen bryr
@@ -420,7 +415,6 @@ impl Scene {
 
     /// Toppnivåformerna på bilden: (`p:cNvPr/@id`, elementen mellan `BeginShape` och `EndShape`, utan
     /// markörerna), i ritordning. (Används av proven och av redigeringens träffprov.)
-    #[allow(dead_code)]
     pub fn shape_ranges(&self) -> Vec<(u32, Range<usize>)> {
         let mut out = Vec::new();
         let mut open: Option<(u32, usize)> = None;
@@ -438,8 +432,8 @@ impl Scene {
         out
     }
 
+    #[cfg(test)]
     /// All text i visningslistan (för prov och sökning).
-    #[allow(dead_code)]
     pub fn text(&self) -> String {
         let mut s = String::new();
         for it in &self.items {

@@ -288,12 +288,6 @@ impl ShowView {
         &self.timelines
     }
 
-    /// Ljud- och videoformerna på bild `slide` (id = `p:cNvPr/@id`, det som `MediaCmd::shape_id` pekar på).
-    #[allow(dead_code)]
-    pub fn media_shapes(&self, slide: usize) -> &[MediaShape] {
-        self.media.get(slide).map_or(&[], |v| v.as_slice())
-    }
-
     /// Utlösaren under `pos` (skärmläge) när bilden ritas i `rect`: formens id. Den översta formen vinner.
     pub(super) fn trigger_at(&mut self, rect: Rect, pos: Pos2) -> Option<u32> {
         let Screen::Slide(slide) = self.play.show.screen() else { return None };

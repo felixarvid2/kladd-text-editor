@@ -509,6 +509,7 @@ impl ExState {
         self.password.as_deref()
     }
 
+    #[cfg(test)]
     pub fn all(&self) -> &[ExAnnot] {
         &self.list
     }

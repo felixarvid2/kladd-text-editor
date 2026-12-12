@@ -9,7 +9,6 @@
 //!   mot en sida eller en träff sker genom `pending_nav`/`want_offset` som löses mot layouten i `show`.
 //! * Texturer cachas per sida med den skala/rotation/omfärgning de renderades i. Är bilden inte
 //!   skarp längre ritas den gamla utsträckt tills den nya kommer (zoom och omfärgning).
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -242,10 +241,6 @@ impl Layout {
         a..b.max(a)
     }
 
-    pub fn row_of(&self, page: usize) -> usize {
-        self.rows.partition_point(|r| r.pages.end <= page).min(self.rows.len().saturating_sub(1))
-    }
-
     /// Närmaste sida till punkten (alltid en sida om dokumentet har några).
     pub fn nearest_page(&self, p: Pos2) -> usize {
         if self.rows.is_empty() {
@@ -304,6 +299,7 @@ pub fn offset_for(layout: &Layout, a: &Anchor, vp_pos: Vec2) -> Vec2 {
     vec2(r.min.x + a.fx * r.width(), r.min.y + a.fy * r.height()) - vp_pos
 }
 
+#[cfg(test)]
 /// Håller en punkt still vid enkel proportionell zoom (utan sidlayout): ny rullning.
 pub fn zoom_offset(offset: Vec2, anchor_in_viewport: Vec2, old_zoom: f32, new_zoom: f32) -> Vec2 {
     (offset + anchor_in_viewport) * (new_zoom / old_zoom) - anchor_in_viewport
@@ -653,6 +649,7 @@ impl PdfView {
         self.set_zoom(self.zoom / 1.1);
     }
 
+    #[cfg(test)]
     pub fn rotation(&self) -> u16 {
         self.rotation
     }

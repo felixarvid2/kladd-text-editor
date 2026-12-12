@@ -142,8 +142,25 @@ impl Line {
     }
 }
 
+/// Cellens textram: marginaler och ankare ur `a:tcPr`.
+pub(super) fn cell_props(tc: &Node) -> richtext::BodyProps {
+    let tcpr = tc.child("a:tcPr");
+    let mut bp = richtext::body_props(&[]);
+    let m = |k: &str, d: i64| tcpr.and_then(|p| p.attr_i64(k)).map_or(emu(d), emu);
+    bp.insets = (m("marL", 91440), m("marT", 45720), m("marR", 91440), m("marB", 45720));
+    bp.anchor = match tcpr.and_then(|p| p.attr("anchor")) {
+        Some("ctr") => text::Anchor::Middle,
+        Some("b") => text::Anchor::Bottom,
+        _ => text::Anchor::Top,
+    };
+    bp.anchor_ctr = tcpr.and_then(|p| p.attr_bool("anchorCtr")).unwrap_or(false);
+    bp.wrap = true;
+    bp.vert = tcpr.and_then(|p| p.attr("vert")).unwrap_or("horz").to_owned();
+    bp
+}
+
 /// Streckmönster i linjebredder (`a:prstDash`), som för formernas linjer.
-fn dash_pattern(name: &str) -> &'static [f32] {
+pub(super) fn dash_pattern(name: &str) -> &'static [f32] {
     match name {
         "dot" => &[1.0, 3.0],
         "dash" => &[4.0, 3.0],
@@ -367,19 +384,8 @@ pub fn draw_table<'a>(b: &mut Builder<'a>, tbl: &'a Node, f: &Frame, owner: Owne
                     g.get_or_insert(idx);
                 }
             }
-            let tcpr = tc.child("a:tcPr");
             let parts = style_parts(style, fl, area, nrows, ncols);
-            let mut bp = richtext::body_props(&[]);
-            let m = |k: &str, d: i64| tcpr.and_then(|p| p.attr_i64(k)).map_or(emu(d), emu);
-            bp.insets = (m("marL", 91440), m("marT", 45720), m("marR", 91440), m("marB", 45720));
-            bp.anchor = match tcpr.and_then(|p| p.attr("anchor")) {
-                Some("ctr") => text::Anchor::Middle,
-                Some("b") => text::Anchor::Bottom,
-                _ => text::Anchor::Top,
-            };
-            bp.anchor_ctr = tcpr.and_then(|p| p.attr_bool("anchorCtr")).unwrap_or(false);
-            bp.wrap = true;
-            bp.vert = tcpr.and_then(|p| p.attr("vert")).unwrap_or("horz").to_owned();
+            let bp = cell_props(tc);
             let frame = tc.child("a:txBody").map(|body| {
                 let tx = text_list(&text_style(&parts));
                 let mut lists: Vec<&Node> = Vec::new();

@@ -484,7 +484,7 @@ impl PPr {
 }
 
 /// `nyckel="värde"`-par i en markör.
-fn attrs(s: &str) -> Vec<(String, String)> {
+pub(crate) fn attrs(s: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut rest = s.trim();
     while let Some(eq) = rest.find("=\"") {

@@ -92,8 +92,8 @@ impl Show {
         self.order[self.pos]
     }
 
+    #[cfg(test)]
     /// Nästa bild att förrendera (bildspelet använder `peek_next`, som räknar med klick-stegen).
-    #[allow(dead_code)]
     pub fn upcoming(&self) -> Option<usize> {
         if self.end { None } else { self.order.get(self.pos + 1).copied() }
     }

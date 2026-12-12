@@ -1,5 +1,4 @@
 //! PDF-visaren: motor (hayro, trådpool), textlager och metadata (lopdf). Själva vyn och verktygsraden med sidopanel, sök och dialoger ligger i `view` och `chrome`.
-#![allow(dead_code)]
 
 pub mod annot;
 pub mod annot_edit;

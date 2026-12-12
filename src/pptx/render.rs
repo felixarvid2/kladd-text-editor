@@ -11,6 +11,7 @@ use super::model::{Deck, EMU_PER_PT};
 use super::package;
 use super::richtext::{self, TextEnv};
 use super::scene::{Affine, Cap, Item, Join, Paint, Path, Scene, Stop, Stroke};
+use super::tables::dash_pattern;
 use super::text;
 use super::xml::Node;
 
@@ -341,19 +342,7 @@ impl<'a> Builder<'a> {
             Some("a:miter") => Join::Miter,
             _ => Join::Round,
         };
-        let pattern: &[f32] = match dash_name {
-            "dot" => &[1.0, 3.0],
-            "dash" => &[4.0, 3.0],
-            "lgDash" => &[8.0, 3.0],
-            "dashDot" => &[4.0, 3.0, 1.0, 3.0],
-            "lgDashDot" => &[8.0, 3.0, 1.0, 3.0],
-            "lgDashDotDot" => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-            "sysDash" => &[3.0, 1.0],
-            "sysDot" => &[1.0, 1.0],
-            "sysDashDot" => &[3.0, 1.0, 1.0, 1.0],
-            "sysDashDotDot" => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-            _ => &[],
-        };
+        let pattern: &[f32] = dash_pattern(dash_name);
         let dash = pattern.iter().map(|v| v * width).collect();
         Some(Stroke { paint, width, dash, cap, join })
     }

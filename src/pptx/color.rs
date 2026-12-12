@@ -34,17 +34,11 @@ impl Rgba {
         Rgba { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a: 1.0 }
     }
 
-    #[allow(dead_code)]
     pub fn to_u8(self) -> [u8; 4] {
         let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         [c(self.r), c(self.g), c(self.b), c(self.a)]
     }
 
-    /// Ljushet (för grå bilder och kontrast).
-    #[allow(dead_code)]
-    pub fn luma(self) -> f32 {
-        0.299 * self.r + 0.587 * self.g + 0.114 * self.b
-    }
 }
 
 /// Det som behövs för att lösa upp temafärger: temats färgschema och mallens `clrMap`

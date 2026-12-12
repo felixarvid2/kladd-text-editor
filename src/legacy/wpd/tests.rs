@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::legacy::model::*;
+use crate::legacy::oracle::lcs;
 
 /// WordPerfect 6-fil med tomt prefixindex och texten `text`.
 pub(crate) fn wp6_file(text: &[u8]) -> Vec<u8> {
@@ -389,19 +390,6 @@ fn text_words(md: &str) -> Vec<String> {
     }
     s.push_str(rest);
     s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
-}
-
-fn lcs(a: &[String], b: &[String]) -> usize {
-    let (a, b) = (&a[..a.len().min(6000)], &b[..b.len().min(6000)]);
-    let mut prev = vec![0u32; b.len() + 1];
-    let mut cur = vec![0u32; b.len() + 1];
-    for x in a {
-        for (j, y) in b.iter().enumerate() {
-            cur[j + 1] = if x == y { prev[j] + 1 } else { prev[j + 1].max(cur[j]) };
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    prev[b.len()] as usize
 }
 
 /// Jämför med LibreOffice för varje fil i `KLADD_LEGACY_SAMPLES` och skriver en tabell: först

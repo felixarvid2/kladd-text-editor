@@ -1,7 +1,6 @@
 //! Stavningskontroll: Hunspell-ordlistor via `spellbook`, ordregler och egen ordlista.
 //! Ordlistorna buntas inte utan läses från systemet vid körning.
 
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 
@@ -381,6 +380,7 @@ fn download_to(d: &Download, dir: &Path) -> Result<(), String> {
     save(format!("{}.dic", d.code), &dic)
 }
 
+#[cfg(test)]
 /// Hämtar ordlistan `code` till `dir` (blockerar; kör i egen tråd).
 pub fn download_dictionary(code: &str, dir: &Path) -> Result<(), String> {
     let d = DOWNLOADS.iter().find(|d| d.code == code).ok_or_else(|| tf!("okänt språk: {code}", code = code))?;

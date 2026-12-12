@@ -305,31 +305,7 @@ pub fn insert_toc(text: &str, at: usize) -> Edit {
 
 /// Som `insert_toc`, med val av nivåer eller slag.
 pub fn insert_toc_spec(text: &str, at: usize, spec: &TocSpec) -> Edit {
-    let line = spec.line();
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    let before = &text[..at];
-    let after = &text[at..];
-    let lead = if before.is_empty() || before.ends_with("\n\n") {
-        ""
-    } else if before.ends_with('\n') {
-        "\n"
-    } else {
-        "\n\n"
-    };
-    let newlines = after.bytes().take_while(|b| *b == b'\n').count().min(2);
-    let trail = "\n".repeat(2 - newlines);
-    let mut t = String::with_capacity(text.len() + line.len() + 4);
-    t.push_str(before);
-    t.push_str(lead);
-    t.push_str(&line);
-    t.push_str(&trail);
-    let toc_end = t.len() - trail.len();
-    t.push_str(after);
-    let caret = (toc_end + 2).min(t.len());
-    Edit { text: t, sel: caret..caret }
+    super::sections::insert_line(text, at, &spec.line())
 }
 
 /// Mått för en innehållsförteckning vid zoom `z`: (titelns höjd, radhöjd, luft under).

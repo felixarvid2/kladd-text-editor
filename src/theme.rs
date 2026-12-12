@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke,
+    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Shadow, Stroke,
     Style, TextStyle, Theme, Visuals, vec2,
 };
 
@@ -50,34 +50,24 @@ pub struct Palette {
     pub match_current_bg: Color32,
     pub error: Color32,
     /// Dokumentläget: grå arbetsyta runt sidan.
-    #[allow(dead_code)]
     pub desk: Color32,
     /// Dokumentläget: sidans bakgrund.
-    #[allow(dead_code)]
     pub page: Color32,
     /// Dokumentläget: skugga under sidan.
-    #[allow(dead_code)]
     pub page_shadow: Color32,
     /// Dokumentläget: brödtext.
-    #[allow(dead_code)]
     pub page_text: Color32,
     /// Dokumentläget: dämpad text.
-    #[allow(dead_code)]
     pub page_muted: Color32,
     /// Dokumentläget: rubriker.
-    #[allow(dead_code)]
     pub page_heading: Color32,
     /// Dokumentläget: huvudrubrik.
-    #[allow(dead_code)]
     pub page_heading1: Color32,
     /// Dokumentläget: länkar.
-    #[allow(dead_code)]
     pub page_link: Color32,
     /// Dokumentläget: bakgrund för kodblock.
-    #[allow(dead_code)]
     pub page_code_bg: Color32,
     /// Dokumentläget: markdown-syntax som döljs eller nedtonas.
-    #[allow(dead_code)]
     pub page_markup: Color32,
     pub syntax: Syntax,
 }
@@ -211,6 +201,16 @@ impl Palette {
 
 pub fn palette(dark: bool) -> Palette {
     if dark { skymning() } else { gryning() }
+}
+
+/// Flytande kort (sökrutor, snabbval) med ytfärg, tunn ram och popup-skugga.
+pub fn popup_frame(p: &Palette, ui: &egui::Ui) -> Frame {
+    Frame::NONE
+        .fill(p.surface)
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(11)
+        .inner_margin(Margin::same(8))
+        .shadow(ui.visuals().popup_shadow)
 }
 
 pub const MEDIUM: &str = "plex-sans-medium";

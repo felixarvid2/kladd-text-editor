@@ -11,11 +11,9 @@ use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 pub const FONT_BYTES: &[u8] = include_bytes!("../../assets/fonts/STIXTwoMath-Regular.otf");
 
 /// Index i `MathFont::k` (ordningen i MathConstants).
-#[allow(dead_code)]
 pub mod k {
     pub const AXIS: usize = 1;
     pub const ACCENT_BASE: usize = 2;
-    pub const FLAT_ACCENT_BASE: usize = 3;
     pub const SUB_SHIFT_DOWN: usize = 4;
     pub const SUB_TOP_MAX: usize = 5;
     pub const SUB_DROP_MIN: usize = 6;
@@ -82,6 +80,7 @@ pub struct MathFont {
     vals: Vec<f32>,
     pub script_pct: f32,
     pub script_script_pct: f32,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub delimited_min: f32,
     pub display_op_min: f32,
     pub radical_raise_pct: f32,

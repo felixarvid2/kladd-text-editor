@@ -3,7 +3,6 @@
 //! Jobbets text är exakt Markdown-strängen (TextEdit-bufferten), och sektionerna täcker den
 //! utan glapp. Markup (`**`, `# `, `](url)` …) döljs genom att göras transparent och 1 px
 //! hög utom där markören står (`Params::reveal`), där den visas dämpad.
-#![allow(dead_code)]
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
@@ -159,6 +158,7 @@ pub struct LayoutStats {
     pub lazy_byte: usize,
     /// Styckena, grupperna och nycklarna återanvändes från förra omläggningen (`layout_memo`).
     pub reused: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
     /// Varför förra omläggningens stycken inte återanvändes (0 = ingen anledning, `memo::no`); för mätning.
     pub memo_why: usize,
     /// Sammanfogningen och sidindelningen återupptogs från förra omläggningen (`resume`).
@@ -486,6 +486,7 @@ impl Cache {
         st
     }
 
+    #[cfg(test)]
     /// Mätvärden från senaste omläggningen av dokumentet.
     pub fn stats(&self, doc_id: u64) -> LayoutStats {
         self.docs.get(&doc_id).map(|s| s.stats).unwrap_or_default()
@@ -556,6 +557,7 @@ impl Cache {
         self.state(doc_id, text).analysis.clone()
     }
 
+    #[cfg(test)]
     /// Dokumentets tabeller (räknas om bara när texten ändrats).
     pub fn tables<T: DocText + ?Sized>(&mut self, doc_id: u64, text: &T) -> Arc<Vec<Table>> {
         self.state(doc_id, text).tables()
@@ -612,6 +614,7 @@ impl Cache {
         st.fonts.get_or_insert_with(|| Arc::new(needed_fonts(a))).clone()
     }
 
+    #[cfg(test)]
     /// Nyckeln: revision, reveal, zoom, dark, typsnittsgeneration.
     fn job_key(rev: u64, p: &Params) -> u64 {
         let mut h = Fx::default();
@@ -624,11 +627,13 @@ impl Cache {
         h.finish()
     }
 
+    #[cfg(test)]
     /// Hela dokumentets galleri, utlagt stycke för stycke (justering, hängande indrag).
     pub fn galley<T: DocText + ?Sized>(&mut self, ctx: &egui::Context, doc_id: u64, text: &T, p: &Params, wrap_width: f32) -> Arc<Galley> {
         self.galley_paged(ctx, doc_id, text, p, wrap_width, None)
     }
 
+    #[cfg(test)]
     /// Som `galley`, men med raderna uppdelade på sidor enligt `pages` (se `pages::paginate`).
     ///
     /// Oförändrad bildruta: en jämförelse av texten och en hash av parametrarna. Efter en
@@ -703,6 +708,7 @@ impl Cache {
         g
     }
 
+    #[cfg(test)]
     pub fn job(&mut self, doc_id: u64, text: &str, p: &Params) -> LayoutJob {
         let st = self.state(doc_id, text);
         let key = Self::job_key(st.rev, p);
@@ -788,6 +794,7 @@ fn headings_patch(old: Arc<Vec<super::nav::Heading>>, text: &str, a: &Analysis, 
     Some(Arc::new(v))
 }
 
+#[cfg(test)]
 /// Hashar det som påverkar hur ett fönster av texten ser ut efter layout: texten, styckenas
 /// geometri, bitarna (relativt fönstret) och hur markören/sökträffarna träffar dem. Delas i en statisk del
 /// (text, bitar, markör, träffar: `unit_key_static`, som `layout_memo` sparar mellan omläggningar) och en
@@ -1834,8 +1841,6 @@ fn hidden_format(family: FontFamily) -> TextFormat {
 #[derive(Clone, Copy, Debug)]
 pub struct MathGeom {
     pub w: f32,
-    pub asc: f32,
-    pub desc: f32,
     pub line_h: f32,
     pub below: f32,
 }
@@ -1843,7 +1848,7 @@ pub struct MathGeom {
 pub fn math_geom(src: &str, display: bool, em: f32) -> Option<MathGeom> {
     let (w, asc, desc) = crate::math::gui::metrics(src, display, em)?;
     let (top, below) = if display { (0.45 * em, desc.max(0.0) + 0.45 * em) } else { (1.0, desc.max(0.3 * em)) };
-    Some(MathGeom { w, asc, desc, line_h: top + asc + below, below })
+    Some(MathGeom { w, line_h: top + asc + below, below })
 }
 
 /// Teckenstorleken (px) som formeln i `pc` läggs ut med.
@@ -2303,6 +2308,7 @@ fn grid_table(text: &str, a: &Analysis, t: &Table, p: &Params, bld: &mut Builder
     }
 }
 
+#[cfg(test)]
 pub fn layout_job(text: &str, a: &Analysis, p: &Params) -> LayoutJob {
     let grid = tables(text, a);
     let cb = codeblock::blocks(text, a);
@@ -2620,6 +2626,7 @@ fn is_float_line(text: &str, pc: &Piece) -> bool {
     text[ls..le].trim().len() == pc.range.len()
 }
 
+#[cfg(test)]
 /// Styckena i texten. En avslutande `\n` ger ett tomt sista stycke.
 fn paragraphs(text: &str, a: &Analysis, p: &Params) -> Vec<Para> {
     paragraphs_in(text, a, p, None, &codeblock::blocks(text, a))
@@ -3222,12 +3229,17 @@ fn layout_para_floats(
             break;
         }
     }
+    // Delningen är ingen radbrytning i texten.
+    concat_pieces(full, para, pieces, ppp)
+}
+
+/// Fogar ihop styckets delar till en galley; delgränserna räknas inte som radbrytningar.
+fn concat_pieces(full: &LayoutJob, para: &Para, mut pieces: Vec<Arc<Galley>>, ppp: f32) -> Arc<Galley> {
     if pieces.len() == 1 {
         return pieces.pop().unwrap_or_else(|| unreachable!());
     }
     let whole = Arc::new(clip_job(full, para.range.clone()));
     let mut g = Galley::concat(whole, &pieces, ppp);
-    // Delningen är ingen radbrytning i texten.
     let mut at = 0;
     for pc in &pieces[..pieces.len() - 1] {
         at += pc.rows.len();
@@ -3301,18 +3313,8 @@ fn layout_para_cols(
     if pieces.is_empty() {
         return layout_para(fonts, full, para, first_w, ppp);
     }
-    if pieces.len() == 1 {
-        return pieces.pop().unwrap_or_else(|| unreachable!());
-    }
-    let whole = Arc::new(clip_job(full, para.range.clone()));
-    let mut g = Galley::concat(whole, &pieces, ppp);
     // Delningen vid spaltgränsen är ingen radbrytning i texten.
-    let mut at = 0;
-    for pc in &pieces[..pieces.len() - 1] {
-        at += pc.rows.len();
-        g.rows[at - 1].ends_with_newline = false;
-    }
-    Arc::new(g)
+    concat_pieces(full, para, pieces, ppp)
 }
 
 /// Lägger ut (en del av) ett stycke i bredden `avail` från vänsterkanten `x0`. Med `cut` delas
@@ -3462,12 +3464,14 @@ fn add_space(mut g: Arc<Galley>, before: f32) -> Arc<Galley> {
     g
 }
 
+#[cfg(test)]
 /// Lägger ut hela jobbet stycke för stycke och fogar ihop styckena till ett galleri som
 /// TextEdit kan använda som vilket annat: tecken och markörlägen stämmer med texten.
 pub fn layout_galley(fonts: &mut FontsView<'_>, job: LayoutJob, a: &Analysis, p: &Params, wrap_width: f32, ppp: f32) -> Galley {
     layout_galley_full(fonts, job, a, p, wrap_width, ppp, None, None).0
 }
 
+#[cfg(test)]
 /// Tabellernas rutnät för hela texten (i tur och ordning). Mäter med `p.measure`, så anropas
 /// utanför `fonts_mut`; resultatet kan ges till `layout_galley_full`.
 pub fn plan_tables(text: &str, a: &Analysis, p: &Params, wrap_width: f32) -> Vec<TableGeom> {
@@ -3483,6 +3487,7 @@ pub fn plan_tables(text: &str, a: &Analysis, p: &Params, wrap_width: f32) -> Vec
         .collect()
 }
 
+#[cfg(test)]
 /// Som `layout_galley`, men sidbruten enligt `pages` och med tabellernas geometri.
 pub fn layout_galley_full(
     fonts: &mut FontsView<'_>,

@@ -340,6 +340,7 @@ pub struct StyleSet {
 }
 
 impl StyleSet {
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.iter().all(StyleOverride::is_empty)
     }

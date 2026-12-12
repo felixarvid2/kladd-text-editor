@@ -142,8 +142,8 @@ pub fn translate(sv: &'static str, lang: Lang) -> &'static str {
     }
 }
 
+#[cfg(test)]
 /// Finns en engelsk översättning av den svenska texten?
-#[allow(dead_code)]
 pub fn has_en(sv: &str) -> bool {
     EN.contains_key(sv)
 }
@@ -189,14 +189,12 @@ macro_rules! tf {
 // Datum och tal.
 
 /// Formaterar ett tal med `dec` decimaler och språkets decimaltecken (komma / punkt).
-#[allow(dead_code)]
 pub fn num(v: f64, dec: usize) -> String {
     let s = format!("{v:.dec$}");
     if lang() == Lang::En { s } else { s.replace('.', ",") }
 }
 
 /// Klockslag: 24-timmars på svenska, 12-timmars med AM/PM på engelska.
-#[allow(dead_code)]
 pub fn clock(h: u32, m: u32) -> String {
     match lang() {
         Lang::Sv => format!("{h:02}:{m:02}"),
@@ -205,7 +203,6 @@ pub fn clock(h: u32, m: u32) -> String {
 }
 
 /// Dagens datum med klockslag i språkets stil: "i dag 13:05" / "today 1:05 PM".
-#[allow(dead_code)]
 pub fn today_at(h: u32, m: u32) -> String {
     match lang() {
         Lang::Sv => format!("i dag {}", clock(h, m)),
@@ -214,7 +211,6 @@ pub fn today_at(h: u32, m: u32) -> String {
 }
 
 /// Datum: svenska ISO "2026-11-13", engelska "Nov 13, 2026".
-#[allow(dead_code)]
 pub fn date(y: i32, mo: u32, d: u32) -> String {
     const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     match lang() {

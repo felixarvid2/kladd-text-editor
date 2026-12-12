@@ -28,13 +28,6 @@ fn docx_with(body: &str) -> Vec<u8> {
     write_zip(parts.into_iter().map(|(n, c)| (n.to_owned(), c.into_bytes())).collect()).unwrap()
 }
 
-fn part_text(bytes: &[u8], name: &str) -> String {
-    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut z.by_name(name).unwrap(), &mut out).unwrap();
-    out
-}
-
 fn md_body(md: &str) -> &str {
     if md.starts_with("<!-- kladd:") { md.split_once("-->\n\n").map_or(md, |x| x.1) } else { md }
 }

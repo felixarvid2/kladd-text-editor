@@ -18,14 +18,9 @@ pub struct BodyProps {
     pub vert: String,
     /// Extra rotation av texten (grader).
     pub rot: f32,
-    #[allow(dead_code)]
-    pub upright: bool,
     pub font_scale: f32,
     pub ln_spc_reduction: f32,
     pub columns: (u32, f32),
-    /// `spAutoFit`: rutan växer med texten (vi låter rutan vara).
-    #[allow(dead_code)]
-    pub sp_auto_fit: bool,
 }
 
 fn emu(v: i64) -> f32 {
@@ -55,14 +50,12 @@ pub fn body_props(chain: &[&Node]) -> BodyProps {
         wrap: a("wrap") != Some("none"),
         vert: a("vert").unwrap_or("horz").to_owned(),
         rot: a("rot").and_then(super::xml::parse_i64).map_or(0.0, |v| v as f32 / 60000.0),
-        upright: a("upright").is_some_and(|v| v == "1" || v == "true"),
         font_scale: font_scale.clamp(0.01, 1.0),
         ln_spc_reduction: ln_red.clamp(0.0, 0.9),
         columns: (
             a("numCol").and_then(super::xml::parse_i64).unwrap_or(1).clamp(1, 16) as u32,
             a("spcCol").and_then(super::xml::parse_i64).map_or(0.0, emu),
         ),
-        sp_auto_fit: fit.is_some_and(|n| n.name == "a:spAutoFit"),
     }
 }
 

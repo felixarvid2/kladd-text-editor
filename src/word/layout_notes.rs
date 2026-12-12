@@ -4,7 +4,7 @@
 use egui::text::CCursor;
 
 use super::*;
-use crate::word::fnotes::{NoteLayout, NoteSpec};
+use crate::word::fnotes::NoteLayout;
 
 /// En fotnotsdefinition som ritas längst ned på referenssidan i stället för sist i dokumentet.
 #[derive(Clone)]
@@ -192,40 +192,6 @@ pub(super) fn layout_def(
             Some((ov, egui::pos2(at.x - wd, at.y)))
         });
     Some(NoteLayout { label: d.label.clone(), galley, line: d.line.clone(), body: d.body..d.line.end, indent, label_ov })
-}
-
-/// Underlaget till sidbrytningen: höjderna och raderna (i galleriet `g`, före sidbrytningen) som
-/// referenserna ligger på.
-pub(super) fn spec(notes: &[NoteLayout], g: &Galley, text: &str, a: &Analysis, zoom: f32, cap: f32) -> NoteSpec {
-    let mut spec = NoteSpec {
-        refs: Vec::new(),
-        heights: notes.iter().map(|n| n.galley.rect.height() + px(zoom, 2.0)).collect(),
-        sep: px(zoom, 9.0),
-        cap,
-    };
-    let (mut byte, mut chars) = (0usize, 0usize);
-    let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for (i, n) in notes.iter().enumerate() {
-        index.entry(n.label.as_str()).or_insert(i);
-    }
-    // Raden som ett tecken ligger på: som `Galley::layout_from_cursor` (första raden som slutar vid eller efter
-    // tecknet), men med binärsökning (egui går igenom alla rader för varje anrop).
-    let mut row_ends: Vec<usize> = Vec::with_capacity(g.rows.len());
-    let mut start = 0usize;
-    for r in &g.rows {
-        row_ends.push(start + r.char_count_excluding_newline().0);
-        start += r.char_count_including_newline().0;
-    }
-    for pc in &a.pieces {
-        let Some(l) = pc.footnote_ref.as_deref() else { continue };
-        let Some(&n) = index.get(l) else { continue };
-        chars += text[byte..pc.range.start].chars().count();
-        byte = pc.range.start;
-        let row = row_ends.partition_point(|e| *e < chars).min(row_ends.len().saturating_sub(1));
-        spec.refs.push((row, n));
-    }
-    spec.refs.sort_by_key(|r| r.0);
-    spec
 }
 
 /// Alla tecken dolda (för definitionsraden i flödet; texten ritas längst ned på sidan i stället).

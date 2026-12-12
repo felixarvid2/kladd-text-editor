@@ -717,7 +717,6 @@ fn patch_inner(orig: &str, made: &str, old_made: Option<&str>, old_key: &str, ne
 pub static STATS: [std::sync::atomic::AtomicUsize; 5] = [const { std::sync::atomic::AtomicUsize::new(0) }; 5];
 
 #[derive(Clone, Copy)]
-#[allow(dead_code)]
 enum Count {
     Text,
     Format,

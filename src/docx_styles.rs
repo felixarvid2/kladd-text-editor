@@ -333,7 +333,7 @@ const RPR_ORDER: &[&str] = &[
 ];
 
 /// Slutet (exklusivt) på elementet som börjar vid `from` i `xml`.
-fn element_end(xml: &str, from: usize) -> Option<usize> {
+pub(crate) fn element_end(xml: &str, from: usize) -> Option<usize> {
     let mut r = Reader::from_str(&xml[from..]);
     let mut depth = 0usize;
     loop {

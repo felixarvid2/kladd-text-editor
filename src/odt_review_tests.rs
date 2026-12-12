@@ -6,13 +6,6 @@ use crate::review::{self, CommentRec};
 /// innehåll): en infogning, en radering, en kommentar med svar över ett ord och en löst-markerad punktkommentar.
 const LO_FIXTURE: &[u8] = include_bytes!("../tests/data/odt_review_lo.odt");
 
-fn part(bytes: &[u8], name: &str) -> String {
-    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    let mut s = String::new();
-    z.by_name(name).unwrap().read_to_string(&mut s).unwrap();
-    s
-}
-
 fn comments(md: &str) -> Vec<CommentRec> {
     review::split_records(md).2
 }
@@ -119,20 +112,6 @@ fn format_changes_are_reported() {
 <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.3"><office:body><office:text><text:tracked-changes><text:changed-region text:id="f"><text:format-change><office:change-info><dc:creator>Ada</dc:creator></office:change-info></text:format-change></text:changed-region></text:tracked-changes><text:p>Text</text:p></office:text></office:body></office:document-content>"##;
     let l = read(&make(c)).unwrap();
     assert_eq!(l.dropped, vec!["spårade formatändringar"]);
-}
-
-fn make(content: &str) -> Vec<u8> {
-    let mut buf = Cursor::new(Vec::new());
-    {
-        let mut z = zip::ZipWriter::new(&mut buf);
-        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        z.start_file("mimetype", o).unwrap();
-        z.write_all(MIME.as_bytes()).unwrap();
-        z.start_file("content.xml", o).unwrap();
-        z.write_all(content.as_bytes()).unwrap();
-        z.finish().unwrap();
-    }
-    buf.into_inner()
 }
 
 /// LibreOffice öppnar det vi skriver: konvertering till docx går bra och ändringar och kommentarer finns kvar
