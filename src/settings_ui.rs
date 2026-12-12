@@ -21,6 +21,19 @@ pub enum Section {
 impl Section {
     pub const ALL: [Section; 5] = [Section::General, Section::Editor, Section::Document, Section::Pdf, Section::Advanced];
 
+    fn matches(self, query: &str) -> bool {
+        let options: &[&str] = match self {
+            Self::General => &["Språk", "Tema", "Ljust", "Mörkt", "Textstorlek", "Uppdateringar", "Flikar",
+                "Öppna föregående flikar vid start", "Gruppera flikar efter mapp", "Spara automatiskt", "Säkerhetskopiera osparade ändringar"],
+            Self::Editor => &["Radbrytning", "Radnummer", "Förhandsvisning bredvid texten", "Navigeringsfönster", "Mappträd"],
+            Self::Document => &["Författare", "Visa kommentarer", "Vita sidor i mörkt tema", "Ordlista", "Stavningskontroll", "Grammatik och stil", "LanguageTool"],
+            Self::Pdf => &["Glöm sparade vyer", "Zoom", "Rotation"],
+            Self::Advanced => &["Visa dolda filer och mappar i mappträdet", "Rensa listan över senaste filer", "Återställ alla inställningar…"],
+        };
+        std::iter::once(self.name()).chain(options.iter().copied()).any(|label|
+            label.to_lowercase().contains(query) || t(label).to_lowercase().contains(query))
+    }
+
     /// Svenska namnet (nyckel för `t`).
     pub const fn name(self) -> &'static str {
         match self {
@@ -39,6 +52,7 @@ pub struct Window {
     /// Adressen i fältet "Egen server" (behålls när man växlar till den publika servern och tillbaka).
     custom_url: String,
     confirm_reset: bool,
+    search: String,
 }
 
 impl KladdApp {
@@ -55,7 +69,7 @@ impl KladdApp {
                     Server::Custom(u) => u,
                     Server::Public => "http://localhost:8081".to_owned(),
                 };
-                Some(Window { section: s.unwrap_or(Section::General), custom_url, confirm_reset: false })
+                Some(Window { section: s.unwrap_or(Section::General), custom_url, confirm_reset: false, search: String::new() })
             }
         };
     }
@@ -73,9 +87,17 @@ impl KladdApp {
             .fixed_size(size)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 10.0))
             .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(TextEdit::singleline(&mut win.search).hint_text(t("Sök i inställningar…")).desired_width(size.x - 100.));
+                    if !win.search.is_empty() && ui.button(t("Rensa")).clicked() { win.search.clear(); }
+                });
+                let q = win.search.trim().to_lowercase();
+                let sections: Vec<_> = Section::ALL.into_iter().filter(|s| s.matches(&q)).collect();
+                if sections.is_empty() { ui.weak(t("Ingen träff")); return; }
+                if !sections.contains(&win.section) { win.section = sections[0]; }
                 if narrow {
                     ui.horizontal_wrapped(|ui| {
-                        for s in Section::ALL {
+                        for &s in &sections {
                             ui.selectable_value(&mut win.section, s, t(s.name()));
                         }
                     });
@@ -83,9 +105,9 @@ impl KladdApp {
                     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.settings_page(ui, ctx, p, &mut win));
                 } else {
                     ui.horizontal_top(|ui| {
-                        ui.allocate_ui_with_layout(vec2(130.0, size.y - 8.0), Layout::top_down(Align::Min), |ui| {
+                        ui.allocate_ui_with_layout(vec2(130.0, size.y - 36.0), Layout::top_down(Align::Min), |ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            for s in Section::ALL {
+                            for &s in &sections {
                                 let on = win.section == s;
                                 let text = RichText::new(t(s.name())).size(14.0).color(if on { p.text } else { p.muted });
                                 if ui.add_sized(vec2(124.0, 28.0), egui::Button::selectable(on, text)).clicked() {
@@ -167,6 +189,9 @@ impl KladdApp {
         if ui.button(t("Sök efter uppdateringar nu")).clicked() {
             self.update.check_now(ctx);
         }
+        heading(ui, t("Flikar"));
+        ui.checkbox(&mut self.settings.restore_tabs, t("Öppna föregående flikar vid start"));
+        ui.checkbox(&mut self.settings.group_tabs, t("Gruppera flikar efter mapp"));
         heading(ui, t("Spara"));
         ui.checkbox(&mut self.settings.autosave, t("Spara automatiskt"))
             .on_hover_text(t("Sparar ändrade flikar som har en sökväg när skrivandet stannat"));

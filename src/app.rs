@@ -41,6 +41,8 @@ use crate::theme::{self, Palette};
 // Kommandoregistret är en undermodul till `app` så att det når appens privata funktioner.
 #[path = "commands.rs"]
 pub(crate) mod commands;
+#[path = "session.rs"]
+mod session;
 // EPUB-läsläget i appen (flik, sidopanel, tangenter, lägesminne).
 #[path = "epub/glue.rs"]
 mod epub_glue;
@@ -77,6 +79,8 @@ pub struct Settings {
     pub side_preview: bool,
     pub line_numbers: bool,
     pub recent: Vec<PathBuf>,
+    pub restore_tabs: bool,
+    pub group_tabs: bool,
     /// Zoom för sidan i dokumentläget (1.0 = 100 %).
     pub word_zoom: f32,
     /// Stavningskontroll i dokumentläget.
@@ -148,6 +152,8 @@ impl Default for Settings {
             side_preview: false,
             line_numbers: true,
             recent: Vec::new(),
+            restore_tabs: true,
+            group_tabs: false,
             word_zoom: 1.0,
             spell: true,
             spell_lang: None,
@@ -265,6 +271,7 @@ enum Seek {
 }
 
 pub struct KladdApp {
+    tabs_state: session::Tabs,
     recovery: crate::recovery::Recovery,
     recovery_prompt: Option<crate::recovery::Prompt>,
     pub(crate) docs: Vec<Document>,
@@ -438,6 +445,7 @@ impl KladdApp {
         let orphans = crate::recovery::find_orphans(recovery.dir(), &crate::recovery::pid_alive);
         crate::timing::mark("återställning kontrollerad");
         let mut app = Self {
+            tabs_state: Default::default(),
             recovery,
             recovery_prompt: crate::recovery::Prompt::new(orphans),
             docs: Vec::new(),
@@ -510,6 +518,12 @@ impl KladdApp {
             app.incoming = Some(rx);
         }
         crate::timing::mark("KladdApp-struct klar");
+        app.tabs_state.ctx = Some(ctx.clone());
+        app.tabs_state.primary = single_instance;
+        if single_instance && files.is_empty() && app.settings.restore_tabs
+            && let Some(state) = cc.storage.and_then(|s| eframe::get_value(s, session::KEY)) {
+            app.start_tabs(state);
+        }
         for f in files {
             app.open_path(ctx, &f);
         }
@@ -1160,6 +1174,7 @@ impl KladdApp {
         self.store_pdf_memory(idx);
         self.store_epub_memory(idx);
         self.store_pptx_memory(idx);
+        self.remember_closed(idx);
         let doc = self.docs.remove(idx);
         self.autosave.forget(doc.id);
         self.recovery.forget(doc.id);
@@ -1701,6 +1716,8 @@ impl KladdApp {
         // Ctrl+Skift+N före Ctrl+N: `consume_shortcut` bryr sig inte om extra Skift.
         if hit(ctrl_shift, Key::N) {
             self.open_templates();
+        } else if hit(ctrl_shift, Key::T) {
+            self.reopen_tab(ctx);
         } else if hit(ctrl, Key::T) || hit(ctrl, Key::N) {
             self.new_tab();
         }
@@ -1744,13 +1761,9 @@ impl KladdApp {
             self.request_close_tab(self.active);
         }
         if hit(tab_ctrl_shift, Key::Tab) || hit(tab_ctrl, Key::PageUp) {
-            if !self.docs.is_empty() {
-                self.active = (self.active + self.docs.len() - 1) % self.docs.len();
-                self.focus_editor = true;
-            }
-        } else if (hit(tab_ctrl, Key::Tab) || hit(tab_ctrl, Key::PageDown)) && !self.docs.is_empty() {
-            self.active = (self.active + 1) % self.docs.len();
-            self.focus_editor = true;
+            self.cycle_tabs(true);
+        } else if hit(tab_ctrl, Key::Tab) || hit(tab_ctrl, Key::PageDown) {
+            self.cycle_tabs(false);
         }
         if hit(ctrl_shift, Key::I) && !self.docs.is_empty() && !pdf {
             self.request_insert_image(ctx);
@@ -2012,11 +2025,22 @@ impl KladdApp {
         let mut activate = None;
         let mut close = None;
         let height = ui.available_height().max(TOPBAR_H - TOPBAR_PAD_TOP);
-        for (i, doc) in self.docs.iter().enumerate() {
+        let mut last_group = None;
+        for i in self.tab_order() {
+            let doc = &self.docs[i];
+            let pinned = self.tabs_state.pinned.contains(&doc.id);
+            let folder = doc.path.as_deref().and_then(Path::parent);
+            if self.settings.group_tabs && !pinned && folder != last_group {
+                last_group = folder;
+                if let Some(name) = folder.and_then(Path::file_name) {
+                    ui.label(RichText::new(truncate(&name.to_string_lossy(), 14)).small().color(p.muted));
+                }
+            }
             let active = i == self.active;
             let family = if active { theme::medium() } else { FontFamily::Proportional };
             let color = if active { p.text } else { p.muted };
-            let title = truncate(&doc.title(), 26);
+            let mut title = truncate(&doc.title(), 26);
+            if pinned { title.insert_str(0, "★ "); }
             let galley =
                 ui.painter().layout_no_wrap(title, FontId::new(13.5, family), color);
             let w = (galley.size().x + 14.0 + 34.0).max(96.0);
@@ -2024,6 +2048,15 @@ impl KladdApp {
             let resp = resp.on_hover_text(
                 doc.path.as_ref().map_or_else(|| t("Inte sparad än").to_owned(), |p| p.display().to_string()),
             );
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Tab, true, doc.title()));
+            resp.context_menu(|ui| {
+                if ui.button(if pinned { t("Lossa flik") } else { t("Fäst flik") }).clicked() {
+                    if pinned { self.tabs_state.pinned.remove(&doc.id); }
+                    else { self.tabs_state.pinned.insert(doc.id); }
+                    ui.close();
+                }
+                ui.checkbox(&mut self.settings.group_tabs, t("Gruppera flikar efter mapp"));
+            });
             let close_rect = Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), vec2(20.0, 20.0));
             let close_resp = ui.interact(close_rect, resp.id.with("close"), Sense::click());
 
@@ -4078,6 +4111,7 @@ impl eframe::App for KladdApp {
         self.update_outs(ctx);
         self.poll_big_loads(ctx);
         self.poll_legacy(ctx);
+        self.resume_tabs(ctx);
         if self.big.scanning() {
             ctx.request_repaint();
         }
@@ -4181,6 +4215,7 @@ impl eframe::App for KladdApp {
             self.store_epub_memory(i);
             self.store_pptx_memory(i);
         }
+        self.save_tabs(storage);
         eframe::set_value(storage, SETTINGS_KEY, &self.settings);
     }
 }

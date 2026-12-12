@@ -333,3 +333,17 @@ impl Workbook {
         self.view.reveal = true;
     }
 }
+
+impl Workbook {
+    pub(crate) fn location(&self) -> (String, u32, u32) {
+        let s = &self.sheets[self.active];
+        (s.name.clone(), s.selected.0, s.selected.1)
+    }
+    pub(crate) fn restore_location(&mut self, (name, r, c): (String, u32, u32)) {
+        if let Some(i) = self.sheets.iter().position(|s| s.name == name) {
+            self.active = i;
+            let pos = self.sheets[i].layout.step((r.min(ROWS - 1), c.min(COLS - 1)), 0, 0);
+            self.select(pos);
+        }
+    }
+}

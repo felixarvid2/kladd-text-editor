@@ -33,7 +33,7 @@ impl Workbook {
         format!("{}   ·   {}   ·   {mode}", sheet.name, address(sheet.selected))
     }
 
-    fn select(&mut self, pos: Pos) {
+    pub(super) fn select(&mut self, pos: Pos) {
         let sheet = &mut self.sheets[self.active];
         sheet.selected = sheet.layout.merged(pos).0;
         self.view.typing = false;

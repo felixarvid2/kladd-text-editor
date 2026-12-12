@@ -372,6 +372,7 @@ pub static ALL: &[Command] = &[
     Command::new("file.open_folder", "Öppna mapp…", File, "", always, |a, c| a.request_folder(c)).sep(),
     Command::new("file.close_folder", "Stäng mapp", File, "", |e| e.settings.workspace.is_some(), |a, _| a.close_workspace()),
     Command::new("file.quick_open", "Snabböppna…", File, "Ctrl+E", always, |a, c| a.open_quick(c)),
+    Command::new("file.reopen", "Öppna stängd flik igen", File, "Ctrl+Shift+T", always, |a, c| a.reopen_tab(c)),
     Command::new("file.close_tab", "Stäng flik", File, "Ctrl+W", |e| e.has_doc, |a, _| a.request_close_tab(a.active)).sep(),
     Command::new("file.quit", "Avsluta", File, "Ctrl+Q", always, |_, c| c.send_viewport_cmd(egui::ViewportCommand::Close)).sep(),
     // -------------------------------------------------------------- Redigera
