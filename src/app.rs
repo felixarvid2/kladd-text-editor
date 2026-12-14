@@ -1773,6 +1773,11 @@ impl KladdApp {
         if !ctx.input(|i| i.viewport().close_requested()) || self.allow_exit {
             return;
         }
+        // Vänta på att pakethanteraren blir klar innan applikationen avslutas.
+        if self.update.installing() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            return;
+        }
         if let Some(idx) = self.docs.iter().position(|d| d.dirty) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));

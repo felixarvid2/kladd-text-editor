@@ -73,6 +73,8 @@ Hämta paketet för ditt system från [Releases](https://github.com/felixarvid2/
   programmet inte är signerat: välj *Mer information* och *Kör ändå*.
 - **macOS 11+**: öppna dmg-filen och dra Kladd till Program. Första gången: högerklicka på Kladd och välj *Öppna*.
 
+På Ubuntu och Debian kan du [uppdatera en befintlig `.deb`-installation](docs/handbok.md#kom-igång) direkt från Kladd. Klicka på *Hämta och installera* och godkänn uppdateringen i systemets lösenordsdialog.
+
 Bygg från källkoden med `cargo build --release`. Nyheterna står i [CHANGELOG.md](CHANGELOG.md).
 
 ## Vanliga kortkommandon

@@ -5,6 +5,8 @@
 //! Nätverksdelen (`fetch_latest`, `download`) blockerar och körs i bakgrundstrådar. Resten, som
 //! versionsjämförelse, tolkning av utgåvan, val av fil och tidsspärr, är rena funktioner med tester.
 
+mod deb;
+
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::io::{Read, Write};
@@ -174,10 +176,14 @@ pub fn detect_target() -> Target {
 
 fn installed_from_deb() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
-    if !exe.starts_with("/usr/bin") {
+    if !cfg!(target_os = "linux") || exe != Path::new(deb::BINARY) {
         return false;
     }
-    Command::new("dpkg").arg("-S").arg(&exe).output().is_ok_and(|o| o.status.success())
+    Command::new("/usr/bin/dpkg-query")
+        .arg("-S")
+        .arg(&exe)
+        .output()
+        .is_ok_and(|o| o.status.success() && o.stdout.starts_with(b"kladd: "))
 }
 
 /// Plattformens namn på processorarkitekturen i filnamn: (AppImage/Rust, .deb).
@@ -190,7 +196,7 @@ fn arch_names(arch: &str) -> (&'static str, &'static str) {
 
 /// Väljer filen som ska hämtas för `target`. `arch` är `std::env::consts::ARCH`.
 pub fn pick_asset<'a>(assets: &'a [Asset], target: Target, version: &str, arch: &str) -> Option<&'a Asset> {
-    let (arch_a, arch_deb) = arch_names(arch);
+    let (arch_a, _) = arch_names(arch);
     let lower = |a: &Asset| a.name.to_lowercase();
     let find = |pred: &dyn Fn(&str) -> bool| assets.iter().find(|a| pred(&lower(a)));
     match target {
@@ -208,7 +214,7 @@ pub fn pick_asset<'a>(assets: &'a [Asset], target: Target, version: &str, arch: 
                 .or_else(|| find(&|n| n.ends_with(".dmg") && n.contains("universal")))
                 .or_else(|| find(&|n| n.ends_with(".dmg")))
         }
-        Target::Deb => find(&|n| n.ends_with(".deb") && n.contains(arch_deb)).or_else(|| find(&|n| n.ends_with(".deb"))),
+        Target::Deb => assets.iter().find(|a| deb::package_version(&a.name, version, arch).is_some()),
         Target::AppImage => {
             let exact = format!("Kladd-{version}-{arch_a}.AppImage");
             assets
@@ -269,13 +275,13 @@ pub struct Progress {
 /// Hämtar `asset` till `dest` via en tillfällig `.part`-fil som döps om när allt är hämtat och
 /// storleken stämmer (blockerar; kan avbrytas via `prog`).
 pub fn download(asset: &Asset, dest: &Path, prog: &Progress) -> Result<(), String> {
-    if !asset.browser_download_url.starts_with("https://") {
-        return Err(t("hämtningsadressen är inte https").into());
-    }
     let mut part = dest.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
-    let result = download_inner(asset, &part, prog).and_then(|()| {
+    let result = download_to(asset, prog, || {
+        std::fs::File::create(&part).map_err(|e| tf!("kunde inte skapa {path}: {e}", path = part.display(), e = e))
+    }).and_then(|file| {
+        drop(file);
         std::fs::rename(&part, dest).map_err(|e| tf!("kunde inte spara {path}: {e}", path = dest.display(), e = e))
     });
     if result.is_err() {
@@ -284,7 +290,14 @@ pub fn download(asset: &Asset, dest: &Path, prog: &Progress) -> Result<(), Strin
     result
 }
 
-fn download_inner(asset: &Asset, part: &Path, prog: &Progress) -> Result<(), String> {
+fn download_to(
+    asset: &Asset,
+    prog: &Progress,
+    create: impl FnOnce() -> Result<std::fs::File, String>,
+) -> Result<std::fs::File, String> {
+    if !asset.browser_download_url.starts_with("https://") {
+        return Err(t("hämtningsadressen är inte https").into());
+    }
     let resp = agent().get(&asset.browser_download_url).call().map_err(|e| tf!("hämtningen misslyckades: {e}", e = e))?;
     let total = resp
         .headers()
@@ -297,7 +310,7 @@ fn download_inner(asset: &Asset, part: &Path, prog: &Progress) -> Result<(), Str
     prog.done.store(0, AtomicOrdering::Relaxed);
     let mut body = resp.into_body();
     let mut reader = body.with_config().limit(u64::MAX).reader();
-    let mut file = std::fs::File::create(part).map_err(|e| tf!("kunde inte skapa {path}: {e}", path = part.display(), e = e))?;
+    let mut file = create()?;
     let mut buf = vec![0u8; 64 * 1024];
     let mut written = 0u64;
     let mut hash = Sha256::new();
@@ -309,6 +322,9 @@ fn download_inner(asset: &Asset, part: &Path, prog: &Progress) -> Result<(), Str
         if n == 0 {
             break;
         }
+        if asset.size > 0 && written + n as u64 > asset.size {
+            return Err(tf!("filen blev {written} byte men skulle vara {size}", written = written + n as u64, size = asset.size));
+        }
         file.write_all(&buf[..n]).map_err(|e| tf!("kunde inte skriva filen: {e}", e = e))?;
         hash.update(&buf[..n]);
         written += n as u64;
@@ -318,7 +334,8 @@ fn download_inner(asset: &Asset, part: &Path, prog: &Progress) -> Result<(), Str
     if asset.size > 0 && written != asset.size {
         return Err(tf!("filen blev {written} byte men skulle vara {size}", written = written, size = asset.size));
     }
-    verify_digest(asset.digest.as_deref(), hash)
+    verify_digest(asset.digest.as_deref(), hash)?;
+    Ok(file)
 }
 
 fn verify_digest(expected: Option<&str>, hash: Sha256) -> Result<(), String> {
@@ -368,7 +385,7 @@ type CheckResult = (bool, Result<Release, String>);
 pub enum Launch {
     /// Öppna med systemet (installationsprogram).
     Open(PathBuf),
-    /// Starta programfilen i ett nytt fönster (omstart efter AppImage-uppdatering).
+    /// Starta den nya versionen i ett nytt fönster efter en Linux-uppdatering.
     Restart(PathBuf),
 }
 
@@ -378,12 +395,16 @@ pub enum Out {
     Quit,
 }
 
+enum Downloaded {
+    File(PathBuf),
+    Deb(deb::Package),
+}
+
 struct Dl {
     version: String,
     target: Target,
-    dest: PathBuf,
     prog: Arc<Progress>,
-    rx: Receiver<Result<(), String>>,
+    rx: Receiver<Result<Downloaded, String>>,
 }
 
 struct Ready {
@@ -403,6 +424,7 @@ pub struct State {
     news_open: bool,
     cache: CommonMarkCache,
     dl: Option<Dl>,
+    install: Option<deb::Install>,
     ready: Option<Ready>,
     launch_on_exit: Option<Launch>,
     outs: Vec<Out>,
@@ -447,10 +469,11 @@ impl State {
                 self.on_checked(manual, result, settings);
             }
         }
+        self.poll_install();
         let finished = self.dl.as_ref().and_then(|d| d.rx.try_recv().ok());
         if let Some(result) = finished {
             let dl = self.dl.take().expect("hämtning pågår");
-            self.on_downloaded(dl, result);
+            self.on_downloaded(ctx, dl, result);
         } else if self.dl.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -475,34 +498,40 @@ impl State {
         }
     }
 
-    fn on_downloaded(&mut self, dl: Dl, result: Result<(), String>) {
-        if let Err(e) = result {
-            if e != "avbruten" {
-                self.notify(tf!("Hämtningen misslyckades: {e}", e = e), true);
+    fn on_downloaded(&mut self, ctx: &egui::Context, dl: Dl, result: Result<Downloaded, String>) {
+        let dest = match result {
+            Ok(Downloaded::Deb(package)) => {
+                self.install = Some(deb::Install::start(ctx, dl.version, package));
+                return;
             }
-            return;
-        }
+            Ok(Downloaded::File(path)) => path,
+            Err(e) => {
+                if e != "avbruten" {
+                    self.notify(tf!("Hämtningen misslyckades: {e}", e = e), true);
+                }
+                return;
+            }
+        };
         let path = match dl.target {
             Target::AppImage => {
                 let Some(old) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
                     self.notify(t("Kunde inte hitta den körande AppImage-filen"), true);
                     return;
                 };
-                if let Err(e) = replace_appimage(&dl.dest, &old) {
-                    let _ = std::fs::remove_file(&dl.dest);
+                if let Err(e) = replace_appimage(&dest, &old) {
+                    let _ = std::fs::remove_file(&dest);
                     self.notify(e, true);
                     return;
                 }
                 old
             }
-            // Dessa två öppnas direkt (användaren har just klickat på hämta).
-            Target::Mac | Target::Deb => {
-                if let Err(e) = crate::platform::open(&dl.dest) {
-                    self.notify(tf!("Kunde inte öppna {path}: {e}", path = dl.dest.display(), e = e), true);
+            Target::Mac => {
+                if let Err(e) = crate::platform::open(&dest) {
+                    self.notify(tf!("Kunde inte öppna {path}: {e}", path = dest.display(), e = e), true);
                 }
-                dl.dest.clone()
+                dest
             }
-            _ => dl.dest.clone(),
+            _ => dest,
         };
         self.available = None;
         self.ready = Some(Ready { version: dl.version, target: dl.target, path });
@@ -557,12 +586,17 @@ impl State {
         prog.total.store(asset.size, AtomicOrdering::Relaxed);
         let (tx, rx) = channel();
         let (a, p, c) = (asset.clone(), prog.clone(), ctx.clone());
-        let d = dest.clone();
+        let v = version.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(download(&a, &d, &p));
+            let result = if target == Target::Deb {
+                deb::Package::download(&a, &v, &p).map(Downloaded::Deb)
+            } else {
+                download(&a, &dest, &p).map(|()| Downloaded::File(dest))
+            };
+            let _ = tx.send(result);
             c.request_repaint();
         });
-        self.dl = Some(Dl { version, target, dest, prog, rx });
+        self.dl = Some(Dl { version, target, prog, rx });
     }
 
     fn open_release_page(&mut self, rel: &Release) {
@@ -577,7 +611,7 @@ impl State {
 
     /// Det diskreta fältet ovanför statusraden.
     pub fn banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: &Palette, settings: &mut Settings) {
-        if self.hidden || self.dl.is_some() || self.ready.is_some() || self.news_open {
+        if self.hidden || self.dl.is_some() || self.install.is_some() || self.ready.is_some() || self.news_open {
             return;
         }
         let Some(rel) = self.available.clone() else { return };
@@ -637,6 +671,7 @@ impl State {
     pub fn dialogs(&mut self, ctx: &egui::Context, p: &Palette, settings: &mut Settings) {
         self.news_dialog(ctx, p, settings);
         self.download_dialog(ctx, p);
+        self.install_dialog(ctx, p);
         self.ready_dialog(ctx, p);
     }
 
@@ -727,7 +762,6 @@ impl State {
     fn ready_dialog(&mut self, ctx: &egui::Context, p: &Palette) {
         let Some(r) = &self.ready else { return };
         let path = r.path.clone();
-        let deb_cmd = format!("sudo apt install '{}'", path.display());
         let (mut primary, mut close) = (false, false);
         let (title, body, label): (String, String, Option<&str>) = match r.target {
             Target::Windows => (
@@ -741,9 +775,9 @@ impl State {
                 None,
             ),
             Target::Deb => (
-                tf!("Kladd {version} är hämtad", version = r.version),
-                tf!("Paketet har öppnats i programinstallationen. Du kan också installera det i en terminal:\n\n{command}", command = deb_cmd),
-                Some(t("Kopiera kommando")),
+                tf!("Kladd {version} är installerad", version = r.version),
+                t("Starta om Kladd för att använda den nya versionen. Du kan också fortsätta arbeta och starta om senare.").into(),
+                Some(t("Starta om")),
             ),
             Target::AppImage => (
                 tf!("Kladd {version} är installerad", version = r.version),
@@ -781,14 +815,9 @@ impl State {
                     self.launch_on_exit = Some(Launch::Open(path));
                     self.outs.push(Out::Quit);
                 }
-                Target::AppImage => {
+                Target::Deb | Target::AppImage => {
                     self.launch_on_exit = Some(Launch::Restart(path));
                     self.outs.push(Out::Quit);
-                }
-                Target::Deb => {
-                    ctx.copy_text(deb_cmd);
-                    self.notify(t("Kommandot är kopierat"), false);
-                    return;
                 }
                 _ => {}
             }
@@ -906,7 +935,7 @@ mod tests {
         let only_deb =
             [Asset { digest: None, name: "kladd.deb".into(), size: 1, browser_download_url: "https://x".into() }];
         assert!(pick_asset(&only_deb, Target::Windows, "1.10.0", "x86_64").is_none());
-        assert!(pick_asset(&only_deb, Target::Deb, "1.10.0", "aarch64").is_some());
+        assert!(pick_asset(&only_deb, Target::Deb, "1.10.0", "aarch64").is_none());
     }
 
     #[test]

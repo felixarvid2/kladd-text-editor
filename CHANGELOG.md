@@ -4,6 +4,10 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+### Ändrat
+
+- **Uppdatera Kladd på Ubuntu och Debian.** Klicka på *Hämta och installera* och godkänn uppdateringen i systemets lösenordsdialog. Kladd installerar `.deb`-paketet och låter dig välja om du vill starta om direkt eller senare.
+
 ## [2.27.0] – 2026-12-14
 
 ### Nytt

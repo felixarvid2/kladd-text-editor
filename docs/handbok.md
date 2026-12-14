@@ -50,6 +50,10 @@ Ladda ner det senaste paketet för ditt system från [Releases](https://github.c
 sudo apt install ./kladd_*.deb
 ```
 
+**Uppdatera på Ubuntu och Debian** – välj *Hjälp → Sök efter uppdateringar* och klicka på *Hämta och installera*. Kladd kontrollerar paketets SHA-256. När systemet frågar efter behörighet anger du ditt administratörslösenord i Linux egen dialog. Polkit sköter inloggningen och APT installerar uppdateringen. Kladd får aldrig tillgång till lösenordet.
+
+Välj *Starta om* för att använda den nya versionen eller *Senare* för att fortsätta arbeta. Vid omstart frågar Kladd om osparade ändringar som vanligt. Om du avbryter inloggningen kan du välja *Försök igen*. Om skrivbordet saknar en fungerande Polkit-dialog kan du välja *Visa utgåvan* och installera paketet manuellt.
+
 **Linux (alla distributioner)** – hämta `Kladd-<version>-x86_64.AppImage`, gör den körbar och starta den:
 
 ```bash

@@ -1,0 +1,36 @@
+#!/bin/sh
+# Körs av pkexec. Läs bara från den öppna filen på stdin. Inga sökvägar
+# eller APT-flaggor kommer från användaren eller GitHub.
+set -eu
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C DEBIAN_FRONTEND=noninteractive
+umask 077
+cd /
+[ "$#" -eq 2 ] || exit 10
+version=$1
+digest=$2
+case "$version" in ''|[!0-9]*|*[!0-9.-]*) exit 10 ;; esac
+case "$digest" in *[!0-9a-f]*) exit 10 ;; esac
+[ "${#digest}" -eq 64 ] || exit 10
+
+# Kontrollera en privat kopia efter autentiseringen så att filen inte
+# kan bytas ut mellan kontroll och installation.
+dir=$(mktemp -d /var/tmp/kladd-update.XXXXXXXXXX)
+pkg=$dir/kladd.deb
+trap 'rm -f -- "$pkg"; rmdir -- "$dir"' EXIT
+trap 'exit 1' HUP INT TERM
+head -c 134217729 > "$pkg"
+exec </dev/null
+[ "$(stat -c %s "$pkg")" -le 134217728 ] || exit 10
+printf '%s  %s\n' "$digest" "$pkg" | sha256sum --check --status || exit 10
+[ "$(dpkg-deb -f "$pkg" Package)" = kladd ] || exit 10
+[ "$(dpkg-deb -f "$pkg" Version)" = "$version" ] || exit 10
+[ "$(dpkg-deb -f "$pkg" Architecture)" = "$(dpkg --print-architecture)" ] || exit 10
+
+# Uppgradera bara en befintlig Kladd-installation. En annan instans kan
+# ha hunnit uppdatera medan lösenordsdialogen var öppen.
+[ "$(dpkg-query -W -f='${db:Status-Status}' kladd)" = installed ] || exit 11
+current=$(dpkg-query -W -f='${Version}' kladd)
+dpkg --compare-versions "$version" gt "$current" || exit 11
+umask 022
+apt-get --yes --no-remove --only-upgrade --no-install-recommends install "$pkg"
+[ "$(dpkg-query -W -f='${db:Status-Status} ${Version}' kladd)" = "installed $version" ] || exit 12

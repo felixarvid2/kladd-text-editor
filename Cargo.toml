@@ -58,6 +58,7 @@ mermaid-svg = "0.7"
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 ureq = "3.5.2"
 sha2 = "0.11"
+tempfile = "3.27"
 sys-locale = "0.3.2"
 interprocess = "2.4.8"
 dirs = "7.0.0"
@@ -107,7 +108,7 @@ maintainer = "Felix <felix@localhost>"
 copyright = "2026, Felix"
 section = "editors"
 priority = "optional"
-depends = "$auto, libgl1, libegl1, libxkbcommon0, libwayland-client0, libwayland-egl1"
+depends = "$auto, apt, pkexec | policykit-1, libgl1, libegl1, libxkbcommon0, libwayland-client0, libwayland-egl1"
 suggests = "ffmpeg"
 recommends = "zenity, xdg-desktop-portal, hunspell-sv, hunspell-en-us, cups-client"
 extended-description = """\
@@ -117,6 +118,7 @@ vanliga textformat som .txt, .md, Word-dokument (.docx), PDF, .rs, .py, .json, .
 sök och ersätt samt förhandsvisning av Markdown."""
 assets = [
     ["target/release/kladd", "usr/bin/", "755"],
+    ["packaging/linux/install-update", "usr/lib/kladd/install-update", "755"],
     ["packaging/kladd.desktop", "usr/share/applications/", "644"],
     ["packaging/linux/se.kladd.Kladd.pmd.xml", "usr/share/mime/packages/", "644"],
     ["packaging/icons/kladd.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
