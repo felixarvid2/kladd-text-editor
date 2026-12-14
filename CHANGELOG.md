@@ -4,9 +4,13 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+## [2.28.0] – 2026-12-14
+
 ### Ändrat
 
 - **Uppdatera Kladd på Ubuntu och Debian.** Klicka på *Hämta och installera* och godkänn uppdateringen i systemets lösenordsdialog. Kladd installerar `.deb`-paketet och låter dig välja om du vill starta om direkt eller senare.
+
+**För dig som kör 2.27.0 eller äldre** gäller det tidigare installationsflödet en sista gång. När du har installerat 2.28.0 via `.deb` kan du använda det nya flödet för nästa uppdatering. Polkit sköter inloggningen och APT installerar paketet. Kladd får aldrig tillgång till ditt lösenord.
 
 ## [2.27.0] – 2026-12-14
 
