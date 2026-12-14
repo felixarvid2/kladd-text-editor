@@ -70,6 +70,7 @@ Name: "assoc\docx"; Description: "{cm:AssocDocx}"; Flags: unchecked
 Name: "assoc\excel"; Description: "Excel (.xlsx, .xls, .xlsb, .xlsm)"; Flags: unchecked
 Name: "assoc\odt"; Description: "{cm:AssocOdt}"; Flags: unchecked
 Name: "assoc\md"; Description: "{cm:AssocMd}"; Flags: unchecked
+Name: "assoc\pmd"; Description: "Portable Markdown (.pmd)"; Flags: unchecked
 Name: "assoc\txt"; Description: "{cm:AssocTxt}"; Flags: unchecked
 
 [Files]
@@ -79,6 +80,7 @@ Source: "{#Root}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\assets\fonts\OFL.txt"; DestDir: "{app}\licenses"; DestName: "FONT-LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\assets\fonts\Carlito-OFL.txt"; DestDir: "{app}\licenses"; DestName: "CARLITO-FONT-LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\assets\fonts\STIXTwo-OFL.txt"; DestDir: "{app}\licenses"; DestName: "STIXTWO-FONT-LICENSE.txt"; Flags: ignoreversion
+Source: "{#Root}\assets\PMD-LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "PMD-LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\src\pptx\geom\LICENSE-APACHE-POI.txt"; DestDir: "{app}\licenses"; DestName: "POI-LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\src\pptx\geom\NOTICE.md"; DestDir: "{app}\licenses"; DestName: "POI-NOTICE.md"; Flags: ignoreversion
 
@@ -103,6 +105,7 @@ Root: HKA; Subkey: "Software\Classes\.xlsb\OpenWithProgids"; ValueType: string; 
 Root: HKA; Subkey: "Software\Classes\.xlsm\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\excel
 Root: HKA; Subkey: "Software\Classes\.odt\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\odt
 Root: HKA; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\md
+Root: HKA; Subkey: "Software\Classes\.pmd\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\pmd
 Root: HKA; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "Kladd.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc\txt
 
 [Run]

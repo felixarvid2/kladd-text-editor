@@ -34,7 +34,7 @@ pub(super) fn run(documents: Documents, query: &search::TextSearcher, cancel: &A
             if cancel.load(Ordering::Relaxed) || total >= MAX_HITS {
                 return false;
             }
-            let markup = matches!(part.location, Location::Markup | Location::Section(_));
+            let markup = matches!(part.location, Location::Markup | Location::Pmd(_) | Location::Section(_));
             let hits = file_hits(&part.text, query, markup, MAX_HITS - total);
             if hits.is_empty() {
                 continue;
@@ -111,6 +111,11 @@ impl KladdApp {
                 {
                     book.restore_location((name.clone(), r, c));
                 }
+            }
+            Location::Pmd(offset) => {
+                let id = doc.id;
+                self.md_reading.remove(&id);
+                self.goto_hit(ctx, &Target::Tab(id), start + offset, end + offset);
             }
             Location::Markup | Location::Text => {
                 let id = doc.id;

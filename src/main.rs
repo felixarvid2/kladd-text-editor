@@ -12,6 +12,7 @@ mod bigfiles;
 mod bigtext;
 mod codehl;
 mod doc;
+mod pmd;
 mod document_text;
 mod epub;
 mod excel;

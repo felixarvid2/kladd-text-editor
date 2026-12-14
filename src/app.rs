@@ -43,6 +43,8 @@ use crate::theme::{self, Palette};
 pub(crate) mod commands;
 #[path = "compare.rs"]
 mod compare;
+#[path = "pmd_view.rs"]
+mod pmd_view;
 #[path = "save_guard.rs"]
 mod save_guard;
 #[path = "saving.rs"]
@@ -292,6 +294,7 @@ enum Seek {
 pub struct KladdApp {
     tabs_state: session::Tabs,
     compare: Option<compare::Compare>,
+    pmd_views: std::collections::HashMap<u64, pmd_view::View>,
     conflict: Option<save_guard::Conflict>,
     recovery: crate::recovery::Recovery,
     recovery_prompt: Option<crate::recovery::Prompt>,
@@ -469,6 +472,7 @@ impl KladdApp {
         let mut app = Self {
             tabs_state: Default::default(),
             compare: None,
+            pmd_views: Default::default(),
             conflict: None,
             recovery,
             recovery_prompt: crate::recovery::Prompt::new(orphans),
@@ -758,7 +762,7 @@ impl KladdApp {
         self.next_id += 1;
         self.epub_restore(&mut doc);
         self.pptx_restore(&mut doc);
-        if crate::mdread::opens_in_reading(&doc) {
+        if doc.pmd || crate::mdread::opens_in_reading(&doc) {
             self.md_reading.insert(doc.id);
         }
         // Ersätt en tom, orörd namnlös flik i stället för att lägga till en ny.
@@ -865,6 +869,7 @@ impl KladdApp {
                 .set_title(t("Öppna fil"))
                 .add_filter(t("Alla filer"), &["*"])
                 .add_filter(t("Text och Word"), TEXT_EXTENSIONS)
+                .add_filter(crate::pmd::FILTER, &["pmd"])
                 .add_filter(t("Word-dokument"), &["docx", "docm", "dotx"])
                 .add_filter(t("OpenDocument-text"), &["odt", "ott"])
                 .add_filter(t("Äldre dokument"), crate::legacy::EXTENSIONS)
@@ -904,7 +909,10 @@ impl KladdApp {
         let ctx = ctx.clone();
         let doc_id = doc.id;
         let excel = doc.excel.is_some();
-        let name = if excel && doc.path.is_none() {
+        let pmd = doc.pmd;
+        let name = if pmd && doc.path.is_none() {
+            format!("{}.pmd", doc.title())
+        } else if excel && doc.path.is_none() {
             format!("{}.xlsx", doc.title())
         } else if doc.needs_save_as() {
             let stem = doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
@@ -925,12 +933,17 @@ impl KladdApp {
             .or_else(|| self.start_dir());
         std::thread::spawn(move || {
             let dlg = rfd::FileDialog::new().set_title(t("Spara som")).set_file_name(name);
-            let mut dlg = if excel {
+            let mut dlg = if pmd {
+                dlg.add_filter(crate::pmd::FILTER, &["pmd"])
+                    .add_filter("PDF", &["pdf"])
+                    .add_filter(t("Brödtext som Markdown (.md)"), &["md"])
+            } else if excel {
                 dlg.add_filter("Excel (.xlsx)", &["xlsx"])
             } else {
                 dlg.add_filter(t("Alla filer"), &["*"])
                     .add_filter("Text", &["txt"])
                     .add_filter("Markdown", &["md"])
+                    .add_filter(crate::pmd::FILTER, &["pmd"])
                     .add_filter(t("Word-dokument"), &["docx"])
                     .add_filter(t("OpenDocument-text (.odt)"), &["odt"])
                     .add_filter("PDF", &["pdf"])
@@ -979,6 +992,14 @@ impl KladdApp {
         if !crate::imgfmt::insertable(&bytes) {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             self.notify(ctx, tf!("{name} är inte en bild som kan bäddas in (PNG, JPEG, GIF, BMP, WebP eller SVG).", name = name), true);
+            return;
+        }
+        if doc.pmd {
+            let ci = TextEditState::load(ctx, editor_id(doc.id))
+                .and_then(|s| s.cursor.char_range())
+                .map_or(0, |r| r.primary.index.0);
+            let result = crate::pmd::insert_image(&doc.text, char_to_byte(&doc.text, ci), bytes);
+            self.change_pmd(ctx, result);
             return;
         }
         // En SVG rasteriseras i dubbel upplösning: bredden i texten ger den ursprungliga storleken.
@@ -1041,6 +1062,7 @@ impl KladdApp {
         self.big.forget(doc.id);
         self.word.forget(doc.id);
         self.md_reading.remove(&doc.id);
+        self.pmd_views.remove(&doc.id);
         if self.docs.is_empty() {
             self.active = 0;
             self.untitled_counter = 0;
@@ -1078,6 +1100,9 @@ impl KladdApp {
         if self.pptx_mode() {
             self.pptx_open_find();
             return;
+        }
+        if self.docs[self.active].pmd {
+            self.md_reading.remove(&self.docs[self.active].id);
         }
         // Sök fungerar i läsläget; ersätt kräver redigeraren.
         if replace && self.md_read_mode() {
@@ -1438,7 +1463,7 @@ impl KladdApp {
                 continue;
             }
             // En SVG-fil är också text (XML): den infogas bara i ett dokument med bilder, annars öppnas den.
-            let svg_as_text = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) && !self.docs.get(self.active).is_some_and(|d| d.is_markdown());
+            let svg_as_text = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) && !self.docs.get(self.active).is_some_and(|d| d.is_markdown() || d.pmd);
             if is_image_path(&p) && !svg_as_text && !self.docs.is_empty() && !self.pdf_mode() && !self.epub_mode() && !self.pptx_mode() && !self.excel_mode() {
                 self.insert_image(ctx, &p);
             } else {
@@ -1449,7 +1474,8 @@ impl KladdApp {
 
     /// Vim-läget är på och gäller den aktiva fliken (inte dokumentläget eller PDF).
     fn vim_active(&self) -> bool {
-        self.settings.vim && !self.docs.is_empty() && !self.pdf_mode() && !self.epub_mode() && !self.pptx_mode() && !self.excel_mode() && !self.word_mode()
+        self.settings.vim && !self.docs.is_empty() && !self.docs.get(self.active).is_some_and(|d| d.pmd && self.md_reading.contains(&d.id))
+            && !self.pdf_mode() && !self.epub_mode() && !self.pptx_mode() && !self.excel_mode() && !self.word_mode()
     }
 
     /// Vim-läget: tar tangenterna före resten och utför det Vim ber om.
@@ -2051,6 +2077,12 @@ impl KladdApp {
                         ui.label(RichText::new(book.status()).font(font).color(p.muted));
                         return;
                     }
+                    if self.docs.get(self.active).is_some_and(|doc| doc.pmd) {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new("UTF-8   ·   LF").font(font).color(p.muted));
+                        });
+                        return;
+                    }
                     self.lsp_status(ui, p, &font);
                     let Some(doc) = self.docs.get_mut(self.active) else { return };
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2181,6 +2213,9 @@ impl KladdApp {
     }
 
     fn editor(&mut self, ui: &mut Ui, p: &Palette) {
+        if self.docs.get(self.active).is_some_and(|d| d.pmd) && self.pmd_editor(ui, p) {
+            return;
+        }
         if self.pdf_mode() {
             self.pdf_page(ui, p);
             return;

@@ -738,7 +738,7 @@ impl State {
 
     /// Visas fliken som tabell?
     pub fn is_grid(&mut self, doc: &Document) -> bool {
-        if doc.docx || doc.pdf || doc.pdfv.is_some() {
+        if doc.pmd || doc.docx || doc.pdf || doc.pdfv.is_some() {
             return false;
         }
         let tab = self.tab_for(doc);

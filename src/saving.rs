@@ -168,6 +168,8 @@ impl KladdApp {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 if warnings.is_empty() {
                     self.notify(ctx, tf!("Exporterade {name}", name = name), false);
+                } else if crate::doc::ext_of(path) == "pmd" {
+                    self.notify(ctx, format!("{} · {}", tf!("Exporterade {name}", name = name), warnings.join(" · ")), true);
                 } else {
                     let msg = missing_images(&tf!("Exporterade {name}", name = name), &warnings);
                     self.notify(ctx, msg, true);

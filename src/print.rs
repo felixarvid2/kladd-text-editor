@@ -217,6 +217,7 @@ fn render_pdf(doc: &Document) -> Result<PathBuf, String> {
             }
         }
         // En presentation skrivs ut som sin PDF (samma ritning som på skärmen, utan dolda bilder).
+        None if doc.pmd => crate::pmd::pages(&doc.text, doc.dirty)?.pdf,
         None if doc.pptx.is_some() => doc.pptx.as_deref().map(|t| t.pdf_bytes()).unwrap_or_else(|| Err(String::new()))?,
         None => {
             let base = doc.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();

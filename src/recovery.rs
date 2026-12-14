@@ -57,6 +57,8 @@ pub struct Snapshot {
     pub excel: bool,
     #[serde(default)]
     pub pdf_viewer: bool,
+    #[serde(default)]
+    pub pmd: bool,
     /// Sekunder sedan 1970.
     pub saved_at: u64,
     pub images: Vec<ImageRef>,
@@ -96,6 +98,7 @@ impl Snapshot {
             pptx: doc.pptx.is_some(),
             excel: doc.excel.is_some(),
             pdf_viewer: doc.pdfv.is_some(),
+            pmd: doc.pmd,
             saved_at,
             images,
         };
@@ -521,6 +524,7 @@ impl Found {
                 d
             }
         };
+        doc.pmd |= s.pmd;
         doc.set_recovered(s.text.clone(), s.encoding, s.line_ending);
         for (name, img) in self.images() {
             match doc.images.iter_mut().find(|(n, _)| *n == name) {

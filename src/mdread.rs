@@ -475,6 +475,16 @@ impl KladdApp {
     /// Byter mellan läsläget och redigeraren för den aktiva Markdown-fliken.
     pub(crate) fn toggle_md_reading(&mut self) {
         let Some(d) = self.docs.get(self.active) else { return };
+        if d.pmd {
+            let id = d.id;
+            if self.md_reading.remove(&id) {
+                self.focus_editor = true;
+            } else {
+                self.md_reading.insert(id);
+                self.find.open = false;
+            }
+            return;
+        }
         if !d.is_markdown() || d.word_view || d.pdfv.is_some() {
             return;
         }

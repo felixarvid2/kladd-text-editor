@@ -15,12 +15,13 @@ pub enum Input {
     Pdf(Arc<Vec<u8>>),
     Slides(Arc<crate::pptx::Deck>),
     Book(Arc<crate::epub::Book>),
-    Cells(Vec<Part>),
+    Parts(Vec<Part>),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Location {
     Text,
     Markup,
+    Pmd(usize),
     Page(usize),
     Slide(usize),
     Section(usize),
@@ -33,6 +34,9 @@ pub struct Part {
 }
 impl Input {
     pub fn from_tab(d: &Document) -> Self {
+        if d.pmd {
+            return Self::pmd(&d.text);
+        }
         if let Some(tab) = &d.pdfv {
             return Self::Pdf(tab.view.bytes().clone());
         }
@@ -43,9 +47,22 @@ impl Input {
             return Self::Book(tab.book.clone());
         }
         if let Some(book) = &d.excel {
-            return Self::Cells(book.search_parts());
+            return Self::Parts(book.search_parts());
         }
         Self::Text(d.text.clone(), d.docx || d.word_view || d.pdf)
+    }
+
+    fn pmd(src: &str) -> Self {
+        Self::Parts(
+            crate::pmd::body(src)
+                .map(|(offset, text)| Part {
+                    label: String::new(),
+                    text: text.to_owned(),
+                    location: Location::Pmd(offset),
+                })
+                .into_iter()
+                .collect(),
+        )
     }
 
     fn from_path(p: &Path) -> Option<Self> {
@@ -54,6 +71,10 @@ impl Input {
             return None;
         }
         let ext = crate::doc::ext_of(p);
+        if ext == "pmd" {
+            let source = crate::pmd::decode(std::fs::read(p).ok()?).ok()?;
+            return Some(Self::pmd(&source));
+        }
         if crate::doc::is_package(&ext) {
             if crate::bigfiles::unpacked_len(p) > MAX_UNPACKED {
                 return None;
@@ -87,7 +108,7 @@ impl Input {
                 text,
                 location: if markup { Location::Markup } else { Location::Text },
             }]),
-            Self::Cells(parts) => Some(parts),
+            Self::Parts(parts) => Some(parts),
             Self::Book(book) => Some(
                 book.sections
                     .iter()
@@ -141,7 +162,7 @@ impl Input {
                 out.push_str(&part.label);
                 out.push('\n');
             }
-            if matches!(part.location, Location::Markup | Location::Section(_)) {
+            if matches!(part.location, Location::Markup | Location::Pmd(_) | Location::Section(_)) {
                 out.push_str(&crate::epub::plain_lines(&part.text).join("\n"));
             } else {
                 out.push_str(&part.text)

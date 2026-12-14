@@ -117,6 +117,10 @@ fn make_hit(text: &str, line: usize, start: usize, end: usize) -> Hit {
 
 /// Läser en fil som text om den är UTF-8, inte binär och inte för stor. `None` = hoppa över.
 pub fn read_text_file(path: &Path) -> Option<String> {
+    // Ersätt aldrig i inbäddade resurser eller siddata.
+    if crate::doc::ext_of(path) == "pmd" {
+        return None;
+    }
     let meta = std::fs::metadata(path).ok()?;
     if meta.len() > MAX_FILE_BYTES {
         return None;
@@ -333,7 +337,8 @@ impl KladdApp {
     }
 
     fn plain_text(doc: &crate::doc::Document) -> bool {
-        !doc.docx
+        !doc.pmd
+            && !doc.docx
             && !doc.pdf
             && !doc.word_view
             && doc.pdfv.is_none()
@@ -615,7 +620,7 @@ impl KladdApp {
                     }
                     if ui
                         .checkbox(&mut self.ff.documents, t("Även dokument"))
-                        .on_hover_text(t("Sök i Word, ODT, PDF, EPUB, PowerPoint och Excel. Endast sökning."))
+                        .on_hover_text(t("Sök i PMD, Word, ODT, PDF, EPUB, PowerPoint och Excel. Endast sökning."))
                         .changed()
                     {
                         self.cancel_find_files();

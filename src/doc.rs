@@ -59,6 +59,8 @@ pub struct Document {
     /// En PowerPoint-presentation som visas i presentationsvyn (ingen text, aldrig ändrad).
     pub pptx: Option<Box<crate::pptx::view::PptxTab>>,
     pub excel: Option<Box<crate::excel::Workbook>>,
+    /// Portable Markdown. Hela UTF-8-källan ligger i text, även resurser och layout.
+    pub pmd: bool,
     /// Meddelande att visa när filen har öppnats (t.ex. vad som inte kommer med).
     pub open_note: Option<String>,
     /// Innehåll i ett öppnat Word-dokument som Kladd inte kan spara tillbaka.
@@ -76,7 +78,7 @@ pub struct Document {
 
 /// Filtyper som visas i öppna/spara-dialogerna.
 pub const TEXT_EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "docx", "odt", "pdf", "epub", "pptx", "ppsx", "potx", "pptm", "xlsx", "xlsm", "xlsb", "xls", "rs", "py", "js", "mjs", "ts", "tsx", "jsx", "json", "toml", "yaml",
+    "txt", "md", "markdown", "pmd", "docx", "odt", "pdf", "epub", "pptx", "ppsx", "potx", "pptm", "xlsx", "xlsm", "xlsb", "xls", "rs", "py", "js", "mjs", "ts", "tsx", "jsx", "json", "toml", "yaml",
     "yml", "html", "htm", "css", "scss", "xml", "svg", "sh", "bash", "zsh", "c", "h", "cpp",
     "hpp", "cc", "java", "kt", "go", "rb", "php", "lua", "sql", "ini", "conf", "cfg", "env",
     "csv", "tsv", "log", "tex", "rst", "org", "srt", "desktop", "service",
@@ -240,6 +242,7 @@ impl Document {
             epub: None,
             pptx: None,
             excel: None,
+            pmd: false,
             open_note: None,
             docx_dropped: Vec::new(),
             images: Vec::new(),
@@ -337,6 +340,7 @@ impl Document {
             epub: None,
             pptx: None,
             excel: None,
+            pmd: false,
             open_note,
             docx_dropped: loaded.dropped,
             images: loaded.images,
@@ -419,6 +423,7 @@ impl Document {
             epub: None,
             pptx: None,
             excel: None,
+            pmd: false,
             open_note: (!loaded.dropped.is_empty()).then(|| {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 crate::tf!("{name} innehåller {lost} som inte visas i Kladd", name = name, lost = join_sv(&loaded.dropped))
@@ -433,6 +438,15 @@ impl Document {
 
     fn load_bytes(id: u64, path: &Path, bytes: Vec<u8>, ext: &str) -> Result<Self, String> {
         let ext = ext.to_owned();
+        if ext == "pmd" {
+            let text = crate::pmd::decode(bytes)?;
+            let mut doc = Self::new_untitled(id, 0);
+            doc.path = Some(path.to_owned());
+            doc.pmd = true;
+            doc.saved_hash = hash_text(&text);
+            doc.text = text;
+            return Ok(doc);
+        }
         if crate::excel::EXTENSIONS.contains(&ext.as_str()) {
             let mut doc = Self::new_untitled(id, 0);
             doc.excel = Some(Box::new(crate::excel::Workbook::open(bytes, &ext)?));
@@ -496,6 +510,7 @@ impl Document {
             epub: None,
             pptx: None,
             excel: None,
+            pmd: false,
             open_note: None,
             docx_dropped: Vec::new(),
             images: Vec::new(),
@@ -531,6 +546,11 @@ impl Document {
             self.path = Some(path.canonicalize().unwrap_or(path));
             self.dirty = false;
             return Ok(Vec::new());
+        }
+        // Vid export från Markdown förblir källfliken oförändrad. Sparning av
+        // PMD-kod går aldrig genom textlägets teckenkodning eller radslutsbyte.
+        if self.pmd || ext_of(path) == "pmd" {
+            return self.save_pmd(path);
         }
         if self.is_export_target(path) {
             // Export (webbsida, e-bok): filen skrivs men fliken behåller sin sökväg, sitt format
@@ -598,10 +618,49 @@ impl Document {
         Ok(warnings)
     }
 
+    fn save_pmd(&mut self, path: &Path) -> Result<Vec<String>, String> {
+        let write = |bytes: &[u8]| write_atomic(path, bytes).map_err(|e| describe_io_error(&e, path));
+        let ext = ext_of(path);
+        if self.pmd && ext == "pdf" {
+            write(&crate::pmd::pages(&self.text, self.dirty)?.pdf)?;
+            return Ok(Vec::new());
+        }
+        if self.pmd && matches!(ext.as_str(), "md" | "markdown") {
+            let (_, body) = crate::pmd::body(&self.text)
+                .ok_or_else(|| crate::i18n::t("Filen saknar en giltig PMD-rubrik.").to_owned())?;
+            write(body.as_bytes())?;
+            return Ok(Vec::new());
+        }
+        if ext != "pmd" {
+            return Err(crate::i18n::t("Spara som .pmd eller exportera till PDF eller Markdown.").into());
+        }
+        if !self.pmd && !self.text.starts_with(crate::pmd::MAGIC) {
+            let (out, notes) = crate::pmd::compile(&self.text, self.base_dir().as_deref())?;
+            write(out.as_bytes())?;
+            return Ok(notes);
+        }
+        let src = crate::pmd::for_save(&self.text, self.dirty)?;
+        write(src.as_bytes())?;
+        if let std::borrow::Cow::Owned(updated) = src {
+            self.text = updated;
+            self.rev = self.rev.wrapping_add(1);
+        }
+        self.pmd = true;
+        self.encoding = TextEncoding::Utf8;
+        self.line_ending = LineEnding::Lf;
+        self.path = Some(path.canonicalize().unwrap_or_else(|_| path.to_owned()));
+        self.saved_meta = (self.encoding, self.line_ending);
+        self.saved_hash = hash_text(&self.text);
+        self.dirty = false;
+        Ok(Vec::new())
+    }
+
     /// Sant om att spara till `path` är en export (.epub, eller .html/.htm från ett Markdown-baserat
     /// dokument) som lämnar flikens eget format och sökväg orörda.
     pub fn is_export_target(&self, path: &Path) -> bool {
         match ext_of(path).as_str() {
+            "pmd" => !self.pmd && !self.text.starts_with(crate::pmd::MAGIC),
+            "pdf" | "md" | "markdown" => self.pmd,
             "epub" => true,
             "html" | "htm" => self.is_markdown(),
             _ => false,
@@ -702,6 +761,9 @@ impl Document {
     }
 
     pub fn language(&self) -> String {
+        if self.pmd {
+            return "Portable Markdown".into();
+        }
         if self.excel.is_some() {
             return "Excel".into();
         }

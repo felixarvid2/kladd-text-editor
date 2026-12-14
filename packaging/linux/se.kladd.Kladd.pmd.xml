@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-portable-markdown">
+    <comment>Portable Markdown document</comment>
+    <comment xml:lang="sv">Portable Markdown-dokument</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.pmd"/>
+    <magic priority="80">
+      <match type="string" value="%PMD-" offset="0"/>
+    </magic>
+  </mime-type>
+</mime-info>

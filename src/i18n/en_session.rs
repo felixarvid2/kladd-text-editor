@@ -21,8 +21,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Uppdateringens SHA-256 saknas eller stämmer inte.", "The update SHA-256 checksum is missing or incorrect."),
     ("Även dokument", "Include documents"),
     (
-        "Sök i Word, ODT, PDF, EPUB, PowerPoint och Excel. Endast sökning.",
-        "Search Word, ODT, PDF, EPUB, PowerPoint and Excel. Search only.",
+        "Sök i PMD, Word, ODT, PDF, EPUB, PowerPoint och Excel. Endast sökning.",
+        "Search PMD, Word, ODT, PDF, EPUB, PowerPoint and Excel. Search only.",
     ),
     ("Dokumentet kunde inte läsas för jämförelse.", "Could not read the document for comparison."),
     ("Texten är för stor för jämförelse.", "The text is too large to compare."),

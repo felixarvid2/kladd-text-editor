@@ -98,6 +98,18 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Portable Markdown</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.portablemarkdown.pmd</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Textfil</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
@@ -142,6 +154,25 @@
 				</array>
 				<key>public.mime-type</key>
 				<string>text/markdown</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.portablemarkdown.pmd</string>
+			<key>UTTypeDescription</key>
+			<string>Portable Markdown</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>pmd</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>text/x-portable-markdown</string>
 			</dict>
 		</dict>
 	</array>

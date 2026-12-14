@@ -1498,7 +1498,7 @@ dependencies = [
  "emath",
  "epaint_default_fonts",
  "font-types 0.12.7",
- "harfrust",
+ "harfrust 0.12.0",
  "log",
  "nohash-hasher",
  "parking_lot",
@@ -2077,6 +2077,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "harfrust"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "read-fonts 0.47.0",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2596,6 +2609,9 @@ dependencies = [
  "mermaid-svg",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "pmd-compile",
+ "pmd-layout",
+ "pmd-parser",
  "pulldown-cmark",
  "quick-xml 0.41.0",
  "regex",
@@ -3738,6 +3754,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "pmd-compile"
+version = "0.1.0"
+source = "git+https://github.com/portable-markdown/pmd-rs?rev=9af0341895e5a3bd9ab68537b6cd4c1aacef1370#9af0341895e5a3bd9ab68537b6cd4c1aacef1370"
+dependencies = [
+ "pmd-parser",
+ "pulldown-cmark",
+]
+
+[[package]]
+name = "pmd-layout"
+version = "0.1.0"
+source = "git+https://github.com/portable-markdown/pmd-rs?rev=9af0341895e5a3bd9ab68537b6cd4c1aacef1370#9af0341895e5a3bd9ab68537b6cd4c1aacef1370"
+dependencies = [
+ "harfrust 0.16.2",
+ "pmd-parser",
+ "pmd-style",
+ "unicode-linebreak",
+ "unicode-script",
+]
+
+[[package]]
+name = "pmd-parser"
+version = "0.1.0"
+source = "git+https://github.com/portable-markdown/pmd-rs?rev=9af0341895e5a3bd9ab68537b6cd4c1aacef1370#9af0341895e5a3bd9ab68537b6cd4c1aacef1370"
+
+[[package]]
+name = "pmd-style"
+version = "0.1.0"
+source = "git+https://github.com/portable-markdown/pmd-rs?rev=9af0341895e5a3bd9ab68537b6cd4c1aacef1370#9af0341895e5a3bd9ab68537b6cd4c1aacef1370"
+dependencies = [
+ "pmd-parser",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3996,6 +4046,20 @@ name = "read-fonts"
 version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bdaa4fffe9ff3ca2c353fa9729792805b9b3e324695ff5a081f860612e81b330"
+dependencies = [
+ "bytemuck",
+ "foldhash 0.2.0",
+ "font-types 0.12.7",
+ "once_cell",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
 dependencies = [
  "bytemuck",
  "foldhash 0.2.0",
@@ -5227,6 +5291,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-linebreak"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
 name = "unicode-normalization"

@@ -92,6 +92,7 @@ pub struct Env<'a> {
     /// Den aktiva fliken är en presentation (.pptx).
     pub pptx: bool,
     pub excel: bool,
+    pub pmd: bool,
     pub excel_readonly: bool,
 }
 
@@ -116,10 +117,11 @@ impl<'a> Env<'a> {
             blame_on: app.git.blame_on,
             scm_open: app.git.scm && app.settings.workspace_panel,
             lsp_panel: app.lsp.ui.panel,
-            md_reading: app.md_read_mode(),
+            md_reading: app.md_read_mode() || doc.is_some_and(|d| d.pmd && app.md_reading.contains(&d.id)),
             epub: app.epub_mode(),
             pptx: app.pptx_mode(),
             excel: app.excel_mode(),
+            pmd: doc.is_some_and(|d| d.pmd),
             excel_readonly: doc.and_then(|d| d.excel.as_ref()).is_some_and(|b| !b.writable()),
         }
     }
@@ -149,6 +151,7 @@ impl<'a> Env<'a> {
             epub: false,
             pptx: false,
             excel: false,
+            pmd: false,
             excel_readonly: false,
         }
     }
@@ -281,8 +284,8 @@ impl KladdApp {
         }
     }
 
-    /// Exporterar till webbsida eller e-bok: som "Spara som" men med bara det filformatet.
-    fn request_export(&mut self, ctx: &egui::Context, ext: &'static str) {
+    /// Exporterar till ett valt format och behåller den ursprungliga fliken.
+    pub(super) fn request_export(&mut self, ctx: &egui::Context, ext: &'static str) {
         if self.dialog.is_some() {
             self.notify(ctx, t("Stäng den öppna fildialogen först."), true);
             return;
@@ -296,7 +299,13 @@ impl KladdApp {
         let name = format!("{}.{ext}", stem.unwrap_or_else(|| doc.title()));
         let dir = doc.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| self.start_dir());
         std::thread::spawn(move || {
-            let filter = if ext == "epub" { t("E-bok (.epub)") } else { t("Webbsida (.html)") };
+            let filter = match ext {
+                "epub" => t("E-bok (.epub)"),
+                "pmd" => crate::pmd::FILTER,
+                "pdf" => "PDF",
+                "md" => t("Brödtext som Markdown (.md)"),
+                _ => t("Webbsida (.html)"),
+            };
             let mut dlg = rfd::FileDialog::new().set_title(t("Exportera")).set_file_name(name).add_filter(filter, &[ext]);
             if let Some(dir) = dir {
                 dlg = dlg.set_directory(dir);
@@ -353,6 +362,7 @@ pub static ALL: &[Command] = &[
     // ---------------------------------------------------------------- Arkiv
     Command::new("file.new", "Ny flik", File, "Ctrl+T", always, |a, _| a.new_tab()),
     Command::new("file.new_template", "Ny från mall…", File, "Ctrl+Shift+N", always, |a, _| a.open_templates()),
+    Command::new("file.new_pmd", "Nytt PMD-dokument", File, "", always, |a, c| a.new_pmd(c)),
     Command::new("file.new_workbook", "Ny arbetsbok", File, "", always, |a, c| a.new_workbook(c)),
     Command::new("file.new_presentation", "Ny presentation…", File, "", always, |a, _| a.pptx_open_new_dialog()),
     Command::new("file.new_presentation_template", "Ny presentation från mall…", File, "", always, |a, c| a.pptx_request_new_from_file(c)),
@@ -361,6 +371,7 @@ pub static ALL: &[Command] = &[
     Command::new("file.save_as", "Spara som…", File, "Ctrl+Shift+S", |e| e.has_doc && !e.pdf && !e.excel_readonly, |a, c| a.request_save_as(c, a.active, false, false)),
     Command::new("file.save_template", "Spara som mall…", File, "", |e| e.has_doc && !e.pdf && !e.pptx && !e.excel, |a, _| a.open_save_template()),
     Command::new("file.save_copy", "Spara kopia…", File, "Ctrl+Shift+S", |e| e.pdf, |a, c| a.request_save_copy(c, a.active)),
+    Command::new("file.export_pmd", "Exportera som Portable Markdown…", File, "", |e| e.markdown && !e.pdf && !e.word, |a, c| a.request_export(c, "pmd")),
     Command::new("file.export_html", "Exportera som webbsida…", File, "", |e| e.markdown && !e.pdf, |a, c| a.request_export(c, "html")),
     Command::new("file.export_epub", "Exportera som e-bok…", File, "", |e| e.markdown && !e.pdf, |a, c| a.request_export(c, "epub")),
     Command::new("file.export_notes", "Exportera anteckningar…", File, "", |e| e.epub, |a, c| a.epub_export_notes(c)),
@@ -393,7 +404,7 @@ pub static ALL: &[Command] = &[
     Command::new("view.line_numbers", "Radnummer", View, "", always, |a, _| a.settings.line_numbers = !a.settings.line_numbers).checked(|e| e.settings.line_numbers),
     Command::new("view.vim", "Vim-läge", View, "", always, |a, _| { a.settings.vim = !a.settings.vim; a.vimui.vim.switch_doc(); }).checked(|e| e.settings.vim),
     Command::new("view.nav_pane", "Navigeringsfönster", View, "Ctrl+Shift+O", |e| e.markdown, |a, _| a.settings.nav_pane = !a.settings.nav_pane).checked(|e| e.settings.nav_pane),
-    Command::new("view.preview", "Förhandsvisa Markdown", View, "Ctrl+Shift+M", |e| e.markdown && !e.word && !e.pdf, |a, _| a.toggle_md_reading()).checked(|e| e.md_reading),
+    Command::new("view.preview", "Förhandsvisa Markdown", View, "Ctrl+Shift+M", |e| (e.markdown || e.pmd) && !e.word && !e.pdf, |a, _| a.toggle_md_reading()).checked(|e| e.md_reading),
     Command::new("view.side_preview", "Förhandsvisning bredvid texten", View, "", always, |a, _| a.settings.side_preview = !a.settings.side_preview).checked(|e| e.settings.side_preview),
     Command::new("view.workspace", "Mappträd", View, "Ctrl+Shift+E", always, |a, c| a.toggle_workspace_panel(c)).checked(|e| e.settings.workspace_panel),
     Command::new("view.document", "Visa som dokument", View, "", |e| e.doc_capable, |a, _| {

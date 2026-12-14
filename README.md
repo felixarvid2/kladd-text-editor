@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>En lugn och snygg texteditor för Linux, Windows och macOS.</strong><br>
-  För anteckningar, Markdown, Word-dokument, Excel, PDF och kod.
+  För anteckningar, Markdown, Portable Markdown, Word-dokument, Excel, PDF och kod.
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@ LibreOffice-dokument visas med riktiga sidor i ett dokumentläge, PDF:er i en eg
 svenska och engelska. Allt beskrivs i [handboken](docs/handbok.md).
 
 Fäst viktiga flikar med högerklick och fortsätt med samma filer och delade vy nästa gång du startar Kladd.
-Välj *Även dokument* i `Ctrl+Shift+F` för att söka i text, Word, ODT, PDF, EPUB, PowerPoint och Excel.
+Välj *Även dokument* i `Ctrl+Shift+F` för att söka i text, PMD, Word, ODT, PDF, EPUB, PowerPoint och Excel.
 Under *Verktyg → Jämför dokument…* visas texten i två filer sida vid sida.
 
 ## Filformat
@@ -32,6 +32,7 @@ Under *Verktyg → Jämför dokument…* visas texten i två filer sida vid sida
 |---|---|:-:|:-:|---|
 | Text | `.txt`, `.log` m.fl. | ✓ | ✓ | Textredigerare |
 | Markdown | `.md`, `.markdown` | ✓ | ✓ | Läsläge, *Redigera* byter till texten |
+| [Portable Markdown](https://portablemarkdown.com/) | `.pmd` | ✓ | ✓ | [Sidvy med inbäddade typsnitt, bilder och formulär. Växla till källtext med `Ctrl+Shift+M`.](docs/handbok.md#portable-markdown) |
 | Word | `.docx` | ✓ | ✓ | Dokumentläge med sidor |
 | Word-mallar och makrofiler | `.dotx`, `.docm`, `.dotm` | ✓ | som `.docx` | Dokumentläge |
 | Äldre dokument | `.doc`, `.rtf`, `.wpd`, `.wps` | ✓ (egen läsare, LibreOffice som reserv) | *Spara som* `.docx` | Läses vid öppning, sedan dokumentläge |
@@ -84,7 +85,7 @@ står i [handboken](docs/handbok.md#kortkommandon).
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | Ny flik / öppna / spara |
 | `Ctrl+Shift+T` | Öppna senast stängda fil igen |
 | `Ctrl+F` / `Ctrl+H` | Sök / ersätt |
-| `Ctrl+Shift+M` | Byt mellan läsläge och redigering för Markdown |
+| `Ctrl+Shift+M` | Byt mellan läsläge och redigering för Markdown och PMD |
 | `Ctrl+\` | Dela vyn |
 | `Ctrl+E` / `Ctrl+Shift+F` | Snabböppna / sök i filer |
 | `Ctrl+P` | Skriv ut |

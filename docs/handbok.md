@@ -24,7 +24,7 @@ Den fullständiga beskrivningen av Kladds funktioner. En kort översikt finns i 
 - **Läsläge för Markdown** – en öppnad `.md`-fil visas färdig i hela fönstret, med ekvationer (se *Ekvationer* nedan). *Redigera* uppe till höger (eller `Ctrl+Shift+M`) byter till texten, och sidknappen i namnlisten eller `Ctrl+Shift+M` går tillbaka. `Ctrl+F` söker i den visade texten (träffarna markeras, `F3`/`Skift+F3` hoppar), rubrikerna i navigeringsfönstret (`Ctrl+Skift+O`) rullar vyn, kryssrutor (`- [ ]`) bockas av med ett klick (`Ctrl+Z` ångrar) och dubbelklick på ett stycke öppnar redigeraren där du klickade. Ersätt (`Ctrl+H`) och Gå till rad byter till redigeraren. Länkar har länkfärg och tabeller har linjer, fet rubrikrad och radbrytning. Vill du hellre ha förhandsvisningen bredvid texten när du redigerar slår du på *Visa → Förhandsvisning bredvid texten*.
 - **Delad vy** – `Ctrl+\` delar fönstret i två rutor bredvid varandra, `Ctrl+Shift+\` över varandra (eller *Dela vyn* / *Dela vågrätt* i menyn). Välj flik per ruta i rutans egen väljare, eller visa samma dokument två gånger med egen rullning. Dra skiljelinjen för att ändra storleken; `F6` byter aktiv ruta.
 - **Arbetsmapp** (`Ctrl+Shift+E`): filträd i en sidopanel med nytt, byt namn och ta bort (till papperskorgen), **snabböppna** (`Ctrl+E`) med suddig filnamnssökning och **sök i filer** (`Ctrl+Shift+F`) i mappen eller alla flikar, med ersättning över flera filer.
-- **Sök i dokument** – markera *Även dokument* i `Ctrl+Shift+F`. Sökningen går igenom öppna flikar med osparade ändringar eller filer i arbetsmappen. Den läser Word- och ODT-text, PDF-filens textlager, EPUB-kapitel, PowerPoint-bilder med talaranteckningar samt Excel-blad med celladresser och värden. Klicka för att gå till texten, sidan, avsnittet, presentationsbilden eller cellen. Skannade sidor utan textlager behöver OCR. Läget är skrivskyddat. För ersättning i vanliga textfiler avmarkerar du *Även dokument*. Filer som har ändrats sedan sökningen hoppas över. När gränsen på 5 000 träffar nås behöver du förfina sökningen innan du ersätter.
+- **Sök i dokument** – markera *Även dokument* i `Ctrl+Shift+F`. Sökningen går igenom öppna flikar med osparade ändringar eller filer i arbetsmappen. Den läser brödtext i Portable Markdown, Word- och ODT-text, PDF-filens textlager, EPUB-kapitel, PowerPoint-bilder med talaranteckningar samt Excel-blad med celladresser och värden. Klicka för att gå till texten, sidan, avsnittet, presentationsbilden eller cellen. Skannade sidor utan textlager behöver OCR. Läget är skrivskyddat. För ersättning i vanliga textfiler avmarkerar du *Även dokument*. Filer som har ändrats sedan sökningen hoppas över. När gränsen på 5 000 träffar nås behöver du förfina sökningen innan du ersätter.
 - **Jämför dokument** – öppna *Verktyg → Jämför dokument…* och välj en flik eller *Välj dokument…* på varje sida. Klicka på *Jämför*. Ett minus visar borttagna rader och ett plus visar tillagda. *Endast skillnader* döljer gemensamma rader. Jämförelsen gäller utdragen text och omfattar som mest 4 MiB och 150 000 rader per sida. Ändringar i bilder, diagram och sidlayout kan därför saknas.
 - **Gränser för filer på disk** – dokumentsökning och jämförelse hoppar över dokument större än 32 MiB, paket med mer än 192 MiB uppackat innehåll och vanliga textfiler större än 2 MiB. För stora textfiler kan du öppna filen i en flik och söka där.
 - **Git** – är arbetsmappen ett git-arkiv (och finns `git` på datorn) visar filträdet status per fil (`M` ändrad, `A` ny och köad, `U` ospårad, `D` borttagen, `!` konflikt; mappar med ändringar får en punkt) och statusraden grenen med `↑`/`↓` för skillnad mot fjärrgrenen. I textläget visar marginalen tillagda (grön), ändrade (blå) och borttagna rader (röd triangel) mot HEAD; ett klick på en markör visar de gamla raderna med *Återställ ändringen*. *Arkiv → Jämför med HEAD…* visar en diff, *Visa blame* skriver författare, ålder och incheckningsmeddelande per rad i marginalen. **Källkontroll** (`Ctrl+Shift+G`, eller *Källkontroll* i panelen) listar köade och ändrade filer med köa, ta ur kön, förkasta (med bekräftelse) och jämför, en ruta för incheckningsmeddelande med *Checka in* (`Ctrl+Enter`) och *Checka in och pusha*, hämta, pulla och pusha, byte och skapande av gren samt de 50 senaste incheckningarna. Fel från git visas som notiser med git:s eget meddelande. Allt körs med programmet `git` i bakgrunden; saknas det döljs alla Git-funktioner.
@@ -102,6 +102,31 @@ Det går också att köra workflowen *Release* för hand under Actions och kryss
 Release-anteckningarna hämtas från avsnittet för versionen i `CHANGELOG.md`; finns inget avsnitt skapas anteckningarna automatiskt. Skriv anteckningarna i `CHANGELOG.md` innan du taggar. För en redan publicerad release: kör workflowen för hand, fyll i *update_notes* med taggen (till exempel `v1.5.0`) och lämna *Publicera release* ikryssad av. Då byts bara anteckningarna ut.
 
 </details>
+
+## Portable Markdown
+
+[Portable Markdown](https://portablemarkdown.com/) samlar text, stilar, typsnitt, bilder och sidlayout i en enda `.pmd`-fil. Kladd använder [referensbiblioteket för PMD](https://github.com/portable-markdown/pmd-rs). Formatet är ett utkast. Kladd läser version 0.1 och den föreslagna sidlayouten i version 1. Äldre PageMaker-filer har ibland samma filändelse och kan inte öppnas som Portable Markdown.
+
+![Sidvyn i Kladd med innehållsförteckningen i ett PMD-dokument](portable-markdown.png)
+
+*Bilden visar [exempelfilen article.pmd](https://github.com/portable-markdown/spec/blob/1fa55577c59695bc06ca04a2650899ab105724d3/samples/article.pmd) från PMD-projektet ([MIT-licens](../assets/PMD-LICENSE.txt)).*
+
+### Skapa och redigera
+
+1. Välj *Arkiv → Nytt PMD-dokument* eller öppna en `.pmd`-fil. Befintliga filer öppnas i *Sidor*. Där kan du välja sidnummer, zooma eller anpassa sidan till fönstrets bredd.
+2. Välj *Källtext* och klicka på *Gå till brödtext*. Skriv mellan `%PMD:body` och nästa avsnittsmarkör. Ändra titeln i `%PMD:meta` om du vill. `Ctrl+Shift+M` växlar mellan källtext och sidor.
+3. Spara med `Ctrl+S`. Kladd kontrollerar källtexten och räknar om en lagrad sidlayout efter redigering. Felaktig text kan rättas i källvyn. Den senast sparade filen ligger kvar om kontrollen misslyckas.
+
+*Infoga → Infoga bild…* bäddar in bilden i filen. Om markören står utanför brödtexten läggs bilden sist i den. Under *PMD-formulär* kan du fylla i textfält, kryssrutor och val. Klicka på *Tillämpa svar* och spara sedan filen. Om du ändrat talen i en tabell med formler använder du *Räkna om tabeller*.
+
+`Ctrl+F` söker i hela källtexten. För att söka i brödtexten i flera dokument använder du `Ctrl+Shift+F` med *Även dokument*. Massersättning i filer hoppar över PMD-filer för att skydda inbäddade data.
+
+### Konvertera och dela
+
+- Öppna en Markdown-fil och välj *Arkiv → Exportera som Portable Markdown…*. Kladd skapar en separat PMD-fil med inbäddade typsnitt och sidlayout. Lokala bilder måste ligga i samma mapp som Markdown-filen eller i en undermapp. Gränsen är 32 MiB per bild och 64 MiB sammanlagt. Länkade nätbilder hämtas inte.
+- Välj *Exportera PDF…* för att dela de renderade sidorna eller `Ctrl+P` för utskrift. *Exportera brödtext…* skriver bara innehållet i `%PMD:body` till en `.md`-fil. PMD-direktiv och bildreferenser följer med som text. Själva bilderna, formulärsvaren och layouten finns kvar i originalet.
+
+**Begränsningar.** För nya filer och Markdown-export används Noto-typsnitt för latinsk text. Filer utan egen stil visas med en tillfällig standardstil. Vissa tecken kan saknas i filens typsnitt. Kommentarer kan redigeras i källtexten. Kladd verifierar inga PMD-signaturer. En ändrad fil med ett signaturavsnitt kan sparas först när du själv tagit bort det avsnittet. Behåll gärna det signerade originalet separat.
 
 ## Word-dokument
 
@@ -500,7 +525,7 @@ På Mac används ⌘ i stället för Ctrl och ⌥ i stället för Alt.
 | `Ctrl+L` / `Ctrl+E` / `Ctrl+R` / `Ctrl+J` | Vänster-, center-, höger- och marginaljustera (endast dokumentläge) |
 | `Ctrl+Shift+>` / `Ctrl+Shift+<` (eller `Ctrl+]` / `Ctrl+[`) | Större / mindre text, ett steg (endast dokumentläge) |
 | `Alt+Z` | Radbrytning på/av |
-| `Ctrl+Shift+M` | Byt mellan läsläge och redigering för Markdown |
+| `Ctrl+Shift+M` | Byt mellan läsläge och redigering för Markdown och PMD |
 | `Mellanslag`, `[` / `]`, `Alt+Vänster`, `Ctrl+I`, `Ctrl+D` m.fl. | Läsläget för e-böcker, se [EPUB](#epub) |
 | `F4`, `F5` / `Skift+F5`, `B` / `W` m.fl. | Presentationer och bildspel, se [PowerPoint](#powerpoint) |
 | `Ctrl+\` | Dela vyn i två rutor |
