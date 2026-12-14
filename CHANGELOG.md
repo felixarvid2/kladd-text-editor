@@ -4,9 +4,16 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+## [2.27.0] – 2026-12-14
+
 ### Nytt
 
 - **[Portable Markdown](https://portablemarkdown.com/) (`.pmd`).** Öppna, skapa och spara dokument med inbäddade bilder och typsnitt. Växla mellan sidor och källtext med `Ctrl+Shift+M`, fyll i formulär och räkna om tabeller. Du kan också exportera en Markdown-fil till PMD och dela färdiga sidor som PDF.
+- **Sök och jämför.** Välj *Även dokument* i `Ctrl+Shift+F` för att söka i brödtexten i PMD-filer. Under *Verktyg → Jämför dokument…* kan du jämföra texten i två filer.
+
+### Bra att veta
+
+PMD 0.1 är ett utkast. Kladd bevarar signaturavsnitt i oförändrade filer men verifierar inte signaturer. Läs mer om [PMD i handboken](https://github.com/felixarvid2/kladd-text-editor/blob/v2.27.0/docs/handbok.md#portable-markdown).
 
 ## [2.26.0] – 2026-12-12
 
