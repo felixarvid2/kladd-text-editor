@@ -1,0 +1,29 @@
+name: Bifoga signerad Android-app
+on:
+  workflow_dispatch:
+    inputs:
+      apk:
+        description: Signerad APK i base64 (endast offentlig installationsfil)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kontrollera den signerade filen för Kladd 2.29.0
+        env:
+          APK: ${{ inputs.apk }}
+        run: |
+          echo "$APK" | base64 --decode > Kladd-2.29.0.apk
+          echo '219ce1ad867108120c7513d4477096edc55fb016434888074ae4c8a263b38a12  Kladd-2.29.0.apk' | sha256sum --check
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$signer" verify Kladd-2.29.0.apk
+      - name: Bifoga till befintlig release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v2.29.0 Kladd-2.29.0.apk --repo "$GITHUB_REPOSITORY"
