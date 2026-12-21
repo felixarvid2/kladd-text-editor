@@ -1,0 +1,26 @@
+<resources>
+    <string name="too_large">Filen är större än 2 MiB. Korta texten innan du sparar.</string>
+    <string name="untitled">Namnlös</string>
+    <string name="open">Öppna</string>
+    <string name="save">Spara</string>
+    <string name="more">Mer</string>
+    <string name="create">Ny</string>
+    <string name="save_as">Spara som…</string>
+    <string name="find">Sök</string>
+    <string name="replace">Ersätt</string>
+    <string name="next">Nästa</string>
+    <string name="close">Stäng</string>
+    <string name="missing">Inga träffar</string>
+    <string name="undo">Ångra</string>
+    <string name="redo">Gör om</string>
+    <string name="larger">Större text</string>
+    <string name="smaller">Mindre text</string>
+    <string name="hint">Börja skriva…</string>
+    <string name="discard">Kasta osparade ändringar?</string>
+    <string name="confirm">Kasta</string>
+    <string name="read_error">Kan inte öppna filen. Välj UTF-8-text på högst 2 MiB.</string>
+    <string name="write_error">Kunde inte spara. Prova Spara som.</string>
+    <string name="saved">Filen sparad</string>
+    <string name="draft">Utkast återställt</string>
+    <string name="status">Rad %1$d · Kolumn %2$d</string>
+</resources>

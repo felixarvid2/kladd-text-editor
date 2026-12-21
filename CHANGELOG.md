@@ -4,6 +4,13 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+## [2.29.0] – 2026-12-21
+
+### Nytt
+
+- **Kladd för Android 8 och senare.** Installera `Kladd-2.29.0.apk` för att öppna och spara UTF-8-filer på upp till 2 MiB. Redigera anteckningar, Markdown och kod som ren text, sök och ersätt, ångra och ändra textstorlek.
+- Mobilappen har lokala utkast, svenska och engelska samt ljust och mörkt tema. Den arbetar med en fil åt gången. Office, PDF och formaterad förhandsvisning finns i skrivbordsappen. [Läs mer om Android-versionen](https://github.com/felixarvid2/kladd-text-editor/blob/v2.29.0/android/README.md).
+
 ## [2.28.0] – 2026-12-14
 
 ### Ändrat

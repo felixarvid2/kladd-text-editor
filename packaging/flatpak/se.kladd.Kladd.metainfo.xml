@@ -33,6 +33,7 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="2.29.0" date="2026-12-21"/>
     <release version="2.28.0" date="2026-12-14"/>
     <release version="2.27.0" date="2026-12-14"/>
     <release version="2.26.0" date="2026-12-12"/>
