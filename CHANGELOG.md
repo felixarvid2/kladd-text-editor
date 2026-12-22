@@ -4,6 +4,16 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 
 ## [Ej släppt]
 
+### Nytt
+
+- **Anteckningar.** Tryck `Ctrl+Shift+A` eller välj *Visa → Anteckningar* för att se en mapp med Markdown-filer som anteckningar i en sidopanel. Sök i all text, fäst det viktiga överst och bläddra utan att flikarna blir fler. `Ctrl+N` börjar på en ny anteckning medan panelen visas.
+- Anteckningar sparas automatiskt. Har filen ändrats av ett annat program, till exempel en synkningstjänst, skriver Kladd aldrig över den utan att fråga.
+- Starta med `kladd --notes` eller `kladd --new-note`, eller högerklicka på Kladd i programmenyn. Läs mer om [anteckningar i handboken](https://github.com/felixarvid2/kladd-text-editor/blob/main/docs/handbok.md#anteckningar).
+
+### Ändrat
+
+- *Visa → Anteckningar* i en presentation heter nu *Talaranteckningar*.
+
 ## [2.29.0] – 2026-12-21
 
 ### Nytt

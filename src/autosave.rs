@@ -11,6 +11,8 @@ use crate::tf;
 
 /// Sekunder utan ändringar innan en flik sparas.
 pub const DELAY_SECS: f64 = 2.0;
+/// Samma för en anteckning (`notes/`), som alltid sparas automatiskt.
+pub const NOTE_DELAY_SECS: f64 = 1.0;
 
 /// Ändringstid och storlek, som när filen öppnades eller senast sparades av Kladd.
 pub type Stamp = (SystemTime, u64);
@@ -107,8 +109,8 @@ pub fn check_disk_content(path: &Path, recorded: Option<Stamp>, fingerprint: Opt
 }
 
 /// Sant när tystnaden efter senaste ändringen räckt.
-pub fn due(last_change: f64, now: f64) -> bool {
-    now - last_change >= DELAY_SECS
+pub fn due(last_change: f64, now: f64, delay: f64) -> bool {
+    now - last_change >= delay
 }
 
 /// Läge för den automatiska sparningen i appen.
@@ -199,6 +201,11 @@ impl Autosave {
         self.warned.remove(&doc_id);
     }
 
+    /// Filens stämpel när Kladd senast läste eller skrev den.
+    pub fn stamp(&self, doc_id: u64) -> Option<Stamp> {
+        self.stamps.get(&doc_id).copied()
+    }
+
     /// Jämför mot disken. `Unchanged` betyder att det är säkert att skriva.
     pub fn disk_state(&self, doc_id: u64, path: &Path) -> Disk {
         match self.stamps.get(&doc_id) {
@@ -209,26 +216,33 @@ impl Autosave {
     }
 
     /// Går igenom flikarna och ger vad som ska göras. `now` är egui-tid i sekunder.
+    #[cfg(test)]
     pub fn poll(&mut self, docs: &[Document], active: usize, now: f64, focused: bool, enabled: bool) -> Vec<Step> {
+        self.poll_with(docs, active, now, focused, enabled, &|_| false)
+    }
+
+    /// Som `poll`; flikar som `note` säger ja till sparas även när `enabled` är falskt, och efter en kortare paus.
+    pub fn poll_with(&mut self, docs: &[Document], active: usize, now: f64, focused: bool, enabled: bool, note: &dyn Fn(&Document) -> bool) -> Vec<Step> {
+        let eligible = |d: &Document| (enabled || note(d)) && eligible(&Facts::of(d));
         let active_id = docs.get(active).map(|d| d.id);
         let lost_focus = self.had_focus && !focused;
         let switched = self.last_active.is_some() && self.last_active != active_id;
         let prev_active = self.last_active;
         self.had_focus = focused;
         self.last_active = active_id;
-        if !enabled {
+        if !enabled && !docs.iter().any(note) {
             self.seen.clear();
             return Vec::new();
         }
         let mut ids: Vec<u64> = Vec::new();
         if lost_focus {
-            ids.extend(docs.iter().filter(|d| eligible(&Facts::of(d))).map(|d| d.id));
+            ids.extend(docs.iter().filter(|d| eligible(d)).map(|d| d.id));
         }
         if switched {
-            ids.extend(prev_active.filter(|id| docs.iter().any(|d| d.id == *id && eligible(&Facts::of(d)))));
+            ids.extend(prev_active.filter(|id| docs.iter().any(|d| d.id == *id && eligible(d))));
         }
         if let Some(doc) = docs.get(active) {
-            if eligible(&Facts::of(doc)) {
+            if eligible(doc) {
                 let h = match self.big_hash.get(&doc.id) {
                     Some(&(at, h)) if doc.text.len() >= crate::bigtext::BIG_BYTES && now - at < 0.5 => h,
                     _ => {
@@ -241,7 +255,7 @@ impl Autosave {
                 if entry.0 != h {
                     *entry = (h, now);
                 }
-                if due(entry.1, now) {
+                if due(entry.1, now, if note(doc) { NOTE_DELAY_SECS } else { DELAY_SECS }) {
                     ids.push(doc.id);
                 }
             } else {
@@ -441,8 +455,8 @@ mod tests {
 
     #[test]
     fn due_after_two_seconds_of_silence() {
-        assert!(!due(10.0, 11.9));
-        assert!(due(10.0, 12.0));
+        assert!(!due(10.0, 11.9, DELAY_SECS));
+        assert!(due(10.0, 12.0, DELAY_SECS));
     }
 
     fn dirty_doc(id: u64, path: &Path) -> Document {

@@ -24,6 +24,7 @@ Den fullständiga beskrivningen av Kladds funktioner. En kort översikt finns i 
 - **Läsläge för Markdown** – en öppnad `.md`-fil visas färdig i hela fönstret, med ekvationer (se *Ekvationer* nedan). *Redigera* uppe till höger (eller `Ctrl+Shift+M`) byter till texten, och sidknappen i namnlisten eller `Ctrl+Shift+M` går tillbaka. `Ctrl+F` söker i den visade texten (träffarna markeras, `F3`/`Skift+F3` hoppar), rubrikerna i navigeringsfönstret (`Ctrl+Skift+O`) rullar vyn, kryssrutor (`- [ ]`) bockas av med ett klick (`Ctrl+Z` ångrar) och dubbelklick på ett stycke öppnar redigeraren där du klickade. Ersätt (`Ctrl+H`) och Gå till rad byter till redigeraren. Länkar har länkfärg och tabeller har linjer, fet rubrikrad och radbrytning. Vill du hellre ha förhandsvisningen bredvid texten när du redigerar slår du på *Visa → Förhandsvisning bredvid texten*.
 - **Delad vy** – `Ctrl+\` delar fönstret i två rutor bredvid varandra, `Ctrl+Shift+\` över varandra (eller *Dela vyn* / *Dela vågrätt* i menyn). Välj flik per ruta i rutans egen väljare, eller visa samma dokument två gånger med egen rullning. Dra skiljelinjen för att ändra storleken; `F6` byter aktiv ruta.
 - **Arbetsmapp** (`Ctrl+Shift+E`): filträd i en sidopanel med nytt, byt namn och ta bort (till papperskorgen), **snabböppna** (`Ctrl+E`) med suddig filnamnssökning och **sök i filer** (`Ctrl+Shift+F`) i mappen eller alla flikar, med ersättning över flera filer.
+- **Anteckningar** (`Ctrl+Shift+A`): en mapp med Markdown-filer som sökbara anteckningar i en sidopanel, med automatisk sparning. Se [Anteckningar](#anteckningar).
 - **Sök i dokument** – markera *Även dokument* i `Ctrl+Shift+F`. Sökningen går igenom öppna flikar med osparade ändringar eller filer i arbetsmappen. Den läser brödtext i Portable Markdown, Word- och ODT-text, PDF-filens textlager, EPUB-kapitel, PowerPoint-bilder med talaranteckningar samt Excel-blad med celladresser och värden. Klicka för att gå till texten, sidan, avsnittet, presentationsbilden eller cellen. Skannade sidor utan textlager behöver OCR. Läget är skrivskyddat. För ersättning i vanliga textfiler avmarkerar du *Även dokument*. Filer som har ändrats sedan sökningen hoppas över. När gränsen på 5 000 träffar nås behöver du förfina sökningen innan du ersätter.
 - **Jämför dokument** – öppna *Verktyg → Jämför dokument…* och välj en flik eller *Välj dokument…* på varje sida. Klicka på *Jämför*. Ett minus visar borttagna rader och ett plus visar tillagda. *Endast skillnader* döljer gemensamma rader. Jämförelsen gäller utdragen text och omfattar som mest 4 MiB och 150 000 rader per sida. Ändringar i bilder, diagram och sidlayout kan därför saknas.
 - **Gränser för filer på disk** – dokumentsökning och jämförelse hoppar över dokument större än 32 MiB, paket med mer än 192 MiB uppackat innehåll och vanliga textfiler större än 2 MiB. För stora textfiler kan du öppna filen i en flik och söka där.
@@ -33,7 +34,7 @@ Den fullständiga beskrivningen av Kladds funktioner. En kort översikt finns i 
 - **Svenska och engelska** – välj *Språk / Language* i *Inställningar → Allmänt*; Automatiskt följer systemets språk. Hela gränssnittet finns på båda språken.
 - **Teckenkodning** – UTF-8, UTF-16 och Windows-1252, med bevarade radslut.
 - **Dra och släpp** filer direkt i fönstret.
-- **Ett fönster** – filer som öppnas från filhanteraren eller terminalen läggs som nya flikar i det Kladd-fönster som redan är öppet. Använd `kladd --new-window` för ett separat fönster.
+- **Ett fönster** – filer som öppnas från filhanteraren eller terminalen läggs som nya flikar i det Kladd-fönster som redan är öppet. Använd `kladd --new-window` för ett separat fönster, `kladd --notes` för att visa anteckningarna och `kladd --new-note` för att börja på en ny.
 - **Dokumentläge** – Word- och OpenDocument-dokument visas som ett dokument med riktiga sidor, formateringsfält och sidnummer. Se [Word-dokument](#word-dokument).
 - **Stavningskontroll** i dokumentläget, med svenska och engelska ordlistor från systemet, eller hämtade i Kladd på Windows och macOS.
 - **Uppdateringar** – Kladd kollar högst en gång per dygn på GitHub om det finns en nyare version och visar då ett diskret fält med *Visa nyheter*, *Hämta och installera*, *Senare* och *Hoppa över*. Installationsfilen hämtas för ditt system (Windows-installationsprogram, macOS-skivavbild, .deb eller AppImage) och inget körs förrän du klickar. Kontrollen kan stängas av i *Inställningar → Allmänt*, och *Hjälp → Sök efter uppdateringar* kontrollerar direkt.
@@ -106,6 +107,26 @@ Det går också att köra workflowen *Release* för hand under Actions och kryss
 Release-anteckningarna hämtas från avsnittet för versionen i `CHANGELOG.md`; finns inget avsnitt skapas anteckningarna automatiskt. Skriv anteckningarna i `CHANGELOG.md` innan du taggar. För en redan publicerad release: kör workflowen för hand, fyll i *update_notes* med taggen (till exempel `v1.5.0`) och lämna *Publicera release* ikryssad av. Då byts bara anteckningarna ut.
 
 </details>
+
+## Anteckningar
+
+`Ctrl+Shift+A` (eller *Visa → Anteckningar*) visar dina anteckningar i en panel till vänster. En anteckning är en vanlig Markdown-fil i en vanlig mapp, så du kan synka, säkerhetskopiera och öppna dem med vad du vill. Den öppnas i en vanlig flik i redigeringsläget, och allt annat i Kladd fungerar som i andra Markdown-filer.
+
+![Anteckningsläget med sökfält, fäst anteckning och listan till vänster](anteckningar-morkt.png)
+
+**Mappen.** Som standard används *Anteckningar* i din dokumentmapp, eller i hemmappen om dokumentmapp saknas. Med engelskt gränssnitt heter den *Notes*. Mappen skapas när du skriver den första anteckningen. Välj en annan mapp med *Byt…* i panelen eller under *Inställningar → Redigerare*. Filerna i den gamla mappen ligger kvar. Kladd visar `.md` och `.markdown`, även i undermappar, men hoppar över dolda filer och symboliska länkar.
+
+**Listan.** Varje rad visar titeln, datumet då filen ändrades och början av texten. Titeln är den första rubriken, annars den första raden med text, annars filnamnet. Ett YAML-huvud (`---` … `---`) visas inte. Den senast ändrade ligger överst. Finns det undermappar kan du välja en av dem under sökfältet, och då hamnar även nya anteckningar där. Högerklicka på en anteckning för att fästa den överst, öppna den i en egen flik, byta namn på filen eller flytta den till papperskorgen.
+
+**Sök.** Sökfältet söker medan du skriver, i titel, filnamn och text. Alla ord måste finnas med. Stora och små bokstäver spelar ingen roll, och `raksmorgas` hittar *räksmörgås*. Gå i listan med pilarna, öppna med `Enter` och rensa med `Esc`. I filer över 256 kB söks början av texten.
+
+**Ny anteckning.** Tryck `Ctrl+N` medan panelen visas, eller klicka på plustecknet. Skriv rubriken först: filen får sitt namn efter den. Finns namnet redan läggs en siffra till (*Möte 2.md*). Filnamnet följer rubriken tills du lämnar anteckningen. Därefter byter Kladd aldrig namn på filen av sig själv. En ny anteckning som du stänger utan att ha skrivit något tas bort.
+
+**Sparning.** Anteckningar sparas en sekund efter att du slutat skriva, och när du byter anteckning, stänger fliken eller avslutar Kladd. Det gäller även om *Spara automatiskt* är avstängt för andra filer. Om ett annat program ändrar en fil som du har öppen läser Kladd in den nya texten (`Ctrl+Z` tar tillbaka den förra). Har du själv osparade ändringar skrivs ingenting över: Kladd säger till, och du väljer när du sparar eller stänger. Tidigare versioner finns i *Arkiv → Versionshistorik…*.
+
+**Flikar.** När du klickar dig fram bland anteckningarna används samma flik. Dubbelklicka på en anteckning för att ge den en egen flik. En flik som du har fäst, eller som har ändringar som inte kunnat sparas, ligger också kvar.
+
+**Från terminalen och programmenyn.** `kladd --notes` (eller `--anteckningar`) visar anteckningarna och `kladd --new-note` börjar på en ny, även i ett Kladd som redan är öppet. Båda finns när du högerklickar på Kladd i programmenyn. Lägg gärna `kladd --new-note` på ett kortkommando i skrivbordets inställningar.
 
 ## Portable Markdown
 
@@ -500,7 +521,7 @@ På Mac används ⌘ i stället för Ctrl och ⌥ i stället för Alt.
 
 | Kommando | Funktion |
 |---|---|
-| `Ctrl+T` / `Ctrl+N` | Ny flik |
+| `Ctrl+T` / `Ctrl+N` | Ny flik (`Ctrl+N` ger en ny anteckning medan anteckningarna visas) |
 | `Ctrl+Shift+N` | Ny från mall… |
 | `Ctrl+Shift+T` | Öppna stängd flik igen |
 | `Ctrl+O` | Öppna fil |
@@ -517,6 +538,7 @@ På Mac används ⌘ i stället för Ctrl och ⌥ i stället för Alt.
 | `Ctrl+Shift+F` | Sök i filer (arbetsmappen eller alla flikar) |
 | `Ctrl+E` | Snabböppna fil i arbetsmappen (inte i dokumentläget, där är det centrera, och inte i presentationer, där är det redigeringsläget) |
 | `Ctrl+Shift+E` | Mappträd (arbetsmapp) på/av; i dokumentläget Spåra ändringar |
+| `Ctrl+Shift+A` | Anteckningar på/av, se [Anteckningar](#anteckningar) |
 | `Ctrl+Shift+G` | Källkontroll (Git) i sidopanelen |
 | `Ctrl+Enter` | Checka in (i meddelanderutan i källkontrollen) |
 | `F3` / `Shift+F3` | Nästa / föregående träff |

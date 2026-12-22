@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
+use crate::notes::Start;
 use interprocess::local_socket::{Listener, ListenerOptions, Name, Stream, prelude::*};
 
 /// Namnet på uttaget. Unix: en fil (`$XDG_RUNTIME_DIR`, annars tempmappen, som på macOS
@@ -54,6 +55,36 @@ fn encode(files: &[PathBuf]) -> Vec<u8> {
         msg.push(0);
     }
     msg
+}
+
+/// Önskan om anteckningar skickas som en egen post bland sökvägarna. Den kan inte förväxlas med en fil:
+/// `encode` gör sökvägarna absoluta, och de här börjar med ett styrtecken.
+const COMMANDS: [(&str, Start); 2] = [("\u{1}notes", Start::Show), ("\u{1}new-note", Start::New)];
+
+/// Meddelandet: filerna och eventuell önskan om anteckningar.
+fn message(files: &[PathBuf], notes: Option<Start>) -> Vec<u8> {
+    let mut msg = encode(files);
+    if let Some((name, _)) = COMMANDS.iter().find(|(_, s)| Some(*s) == notes) {
+        msg.extend_from_slice(name.as_bytes());
+        msg.push(0);
+    }
+    msg
+}
+
+/// Delar upp ett mottaget meddelande i filer och önskan om anteckningar.
+fn split(entries: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Start>) {
+    let mut notes = None;
+    let files = entries
+        .into_iter()
+        .filter(|p| match COMMANDS.iter().find(|(name, _)| p.as_os_str() == *name) {
+            Some((_, s)) => {
+                notes = Some(*s);
+                false
+            }
+            None => true,
+        })
+        .collect();
+    (files, notes)
 }
 
 /// Största meddelande vi tar emot (en lista sökvägar; 1 MiB räcker för tusentals filer).
@@ -119,19 +150,21 @@ fn decode(buf: &[u8]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Försöker lämna över filerna till ett redan körande Kladd.
+/// Försöker lämna över filerna, och eventuell önskan om anteckningar, till ett redan körande Kladd.
 /// Returnerar `true` om det lyckades (då ska den här processen avslutas).
-pub fn hand_over(files: &[PathBuf]) -> bool {
+pub fn hand_over(files: &[PathBuf], notes: Option<Start>) -> bool {
     let Ok(name) = socket_name() else { return false };
     let Ok(mut stream) = Stream::connect(name) else {
         return false;
     };
-    stream.write_all(&encode(files)).is_ok()
+    stream.write_all(&message(files, notes)).is_ok()
 }
 
 pub enum Incoming {
     /// Filer att öppna (kan vara tomt: då ska fönstret bara visas).
     Open(Vec<PathBuf>),
+    /// `--notes` eller `--new-note`.
+    Notes(Start),
 }
 
 fn bind() -> Option<Listener> {
@@ -166,7 +199,11 @@ pub fn listen(tx: Sender<Incoming>, ctx: egui::Context) -> bool {
                     return;
                 }
                 if let Some(files) = read_message(stream) {
+                    let (files, notes) = split(files);
                     if tx.send(Incoming::Open(files)).is_ok() {
+                        if let Some(start) = notes {
+                            let _ = tx.send(Incoming::Notes(start));
+                        }
                         ctx.request_repaint();
                     }
                 }
@@ -196,6 +233,17 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert!(back[0].ends_with("a b.txt"));
         assert!(back[1].ends_with("åäö.md"));
+    }
+
+    #[test]
+    fn notes_travel_with_the_files() {
+        let file = std::env::temp_dir().join("a.txt");
+        for start in [Start::Show, Start::New] {
+            let (files, notes) = split(read_message(&message(std::slice::from_ref(&file), Some(start))[..]).unwrap());
+            assert_eq!((files.len(), notes), (1, Some(start)));
+        }
+        assert_eq!(split(read_message(&message(&[], Some(Start::New))[..]).unwrap()), (vec![], Some(Start::New)));
+        assert_eq!(split(read_message(&message(&[], None)[..]).unwrap()), (vec![], None));
     }
 
     #[test]

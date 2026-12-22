@@ -361,6 +361,8 @@ use Category::{Edit, File, Format, Help, Insert, Tools, View};
 pub static ALL: &[Command] = &[
     // ---------------------------------------------------------------- Arkiv
     Command::new("file.new", "Ny flik", File, "Ctrl+T", always, |a, _| a.new_tab()),
+    // Ctrl+N gäller bara medan anteckningarna visas (annars ny flik), så det står på panelens knapp och inte här.
+    Command::new("file.new_note", "Ny anteckning", File, "", always, |a, c| a.notes_new(c)),
     Command::new("file.new_template", "Ny från mall…", File, "Ctrl+Shift+N", always, |a, _| a.open_templates()),
     Command::new("file.new_pmd", "Nytt PMD-dokument", File, "", always, |a, c| a.new_pmd(c)),
     Command::new("file.new_workbook", "Ny arbetsbok", File, "", always, |a, c| a.new_workbook(c)),
@@ -407,6 +409,7 @@ pub static ALL: &[Command] = &[
     Command::new("view.preview", "Förhandsvisa Markdown", View, "Ctrl+Shift+M", |e| (e.markdown || e.pmd) && !e.word && !e.pdf, |a, _| a.toggle_md_reading()).checked(|e| e.md_reading),
     Command::new("view.side_preview", "Förhandsvisning bredvid texten", View, "", always, |a, _| a.settings.side_preview = !a.settings.side_preview).checked(|e| e.settings.side_preview),
     Command::new("view.workspace", "Mappträd", View, "Ctrl+Shift+E", always, |a, c| a.toggle_workspace_panel(c)).checked(|e| e.settings.workspace_panel),
+    Command::new("view.notes", "Anteckningar", View, "Ctrl+Shift+A", always, |a, _| a.notes_toggle()).checked(|e| e.settings.notes_panel),
     Command::new("view.document", "Visa som dokument", View, "", |e| e.doc_capable, |a, _| {
         if let Some(d) = a.docs.get_mut(a.active) {
             d.word_view = !d.word_view;
@@ -448,7 +451,7 @@ pub static ALL: &[Command] = &[
     .scope(Scope::Pdf),
     Command::new("view.pdf_reload", "Läs om från disk", View, "", |e| e.pdf, |a, c| a.pdf_action(c, PdfAction::Reload)).scope(Scope::Pdf),
     Command::new("view.pptx_thumbs", "Miniatyrer", View, "F4", |e| e.pptx, |a, _| a.settings.pptx.thumbs = !a.settings.pptx.thumbs).scope(Scope::Pptx).checked(|e| e.settings.pptx.thumbs).sep(),
-    Command::new("view.pptx_notes", "Anteckningar", View, "", |e| e.pptx, |a, _| a.settings.pptx.notes = !a.settings.pptx.notes).scope(Scope::Pptx).checked(|e| e.settings.pptx.notes),
+    Command::new("view.pptx_notes", "Talaranteckningar", View, "", |e| e.pptx, |a, _| a.settings.pptx.notes = !a.settings.pptx.notes).scope(Scope::Pptx).checked(|e| e.settings.pptx.notes),
     Command::new("view.pptx_single", "Bild för bild", View, "", |e| e.pptx, |a, _| a.settings.pptx.scroll = false).scope(Scope::Pptx).checked(|e| !e.settings.pptx.scroll),
     Command::new("view.pptx_scroll", "Rullande lista", View, "", |e| e.pptx, |a, _| a.settings.pptx.scroll = true).scope(Scope::Pptx).checked(|e| e.settings.pptx.scroll),
     Command::new("view.pptx_fit_window", "Anpassa till fönstret", View, "Ctrl+3", |e| e.pptx, |a, _| a.settings.pptx.zoom = crate::pptx::view::Zoom::Window).scope(Scope::Pptx),

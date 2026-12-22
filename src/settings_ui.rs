@@ -37,7 +37,7 @@ impl Section {
                 "Säkerhetskopiera osparade ändringar",
             ],
             Self::Editor => {
-                &["Radbrytning", "Radnummer", "Förhandsvisning bredvid texten", "Navigeringsfönster", "Mappträd"]
+                &["Radbrytning", "Radnummer", "Förhandsvisning bredvid texten", "Navigeringsfönster", "Mappträd", "Anteckningar", "Mapp för anteckningar"]
             }
             Self::Document => &[
                 "Författare",
@@ -183,7 +183,7 @@ impl KladdApp {
         ui.add_space(2.0);
         match win.section {
             Section::General => self.page_general(ui, ctx),
-            Section::Editor => self.page_editor(ui),
+            Section::Editor => self.page_editor(ui, ctx, p),
             Section::Document => self.page_document(ui, p, win),
             Section::Pdf => self.page_pdf(ui, p),
             Section::Advanced => self.page_advanced(ui, ctx, p, win),
@@ -241,7 +241,7 @@ impl KladdApp {
             .on_hover_text(t("Osparade flikar kan återställas efter en krasch"));
     }
 
-    fn page_editor(&mut self, ui: &mut Ui) {
+    fn page_editor(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette) {
         let s = &mut self.settings;
         ui.checkbox(&mut s.wrap, t("Radbrytning"));
         ui.checkbox(&mut s.line_numbers, t("Radnummer"));
@@ -250,6 +250,21 @@ impl KladdApp {
         ui.checkbox(&mut s.nav_pane, t("Navigeringsfönster"))
             .on_hover_text(t("Rubrikträd för Markdown-baserade flikar"));
         ui.checkbox(&mut s.workspace_panel, t("Mappträd"));
+
+        heading(ui, t("Anteckningar"));
+        ui.checkbox(&mut s.notes_panel, t("Visa anteckningarna i sidopanelen"));
+        ui.label(t("Mapp för anteckningar"));
+        let dir = s.notes_dir.clone().unwrap_or_else(crate::notes::default_dir);
+        ui.label(RichText::new(dir.display().to_string()).size(12.0).color(p.muted));
+        let custom = s.notes_dir.is_some();
+        ui.horizontal(|ui| {
+            if ui.button(t("Välj mapp…")).clicked() {
+                self.notes_pick_folder(ctx);
+            }
+            if ui.add_enabled(custom, egui::Button::new(t("Standardmappen"))).clicked() {
+                self.notes_set_dir(ctx, None);
+            }
+        });
     }
 
     fn page_document(&mut self, ui: &mut Ui, p: &Palette, win: &mut Window) {
@@ -341,7 +356,7 @@ impl KladdApp {
         });
         ui.add_space(10.0);
         heading(ui, t("Återställ"));
-        ui.label(RichText::new(t("Ställer tillbaka alla inställningar till grundvärdena. Öppna filer, senaste filer och arbetsmappen behålls.")).size(12.0).color(p.muted));
+        ui.label(RichText::new(t("Ställer tillbaka alla inställningar till grundvärdena. Öppna filer, senaste filer, arbetsmappen och anteckningsmappen behålls.")).size(12.0).color(p.muted));
         if win.confirm_reset {
             ui.horizontal(|ui| {
                 if ui.add(egui::Button::new(RichText::new(t("Ja, återställ")).color(Color32::WHITE)).fill(p.error)).clicked() {
@@ -364,6 +379,8 @@ impl KladdApp {
             recent: old.recent,
             pdf_memory: old.pdf_memory,
             workspace: old.workspace,
+            notes_dir: old.notes_dir,
+            notes_pinned: old.notes_pinned,
             update_last_check: old.update_last_check,
             recent_commands: old.recent_commands,
             ..Settings::default()

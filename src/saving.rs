@@ -4,6 +4,9 @@ use super::*;
 impl KladdApp {
     /// Sparar dokumentet. Öppnar "Spara som" om det saknar sökväg.
     pub(super) fn save_doc(&mut self, ctx: &egui::Context, idx: usize, then_close: bool, exit: bool) {
+        if self.docs.get(idx).is_some() {
+            self.notes_name_fresh(idx);
+        }
         let Some(doc) = self.docs.get(idx) else { return };
         if doc.pdfv.is_some() {
             self.pdf_save(ctx, idx, then_close, exit);
@@ -39,33 +42,24 @@ impl KladdApp {
             .and_then(|_| std::fs::read(path).ok());
         self.autosave.record_stamp_with(doc.id, path, bytes.as_deref());
         self.git.bump();
+        if self.is_note(&self.docs[idx]) {
+            self.notes.refresh();
+        }
         self.history_writer.enqueue(crate::history::root(), path, bytes);
     }
 
     /// Automatisk sparning (när inställningen är på): sparar ändrade flikar som reglerna tillåter.
     pub(super) fn autosave_tick(&mut self, ctx: &egui::Context) {
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
-        let steps = self.autosave.poll(&self.docs, self.active, Self::now(ctx), focused, self.settings.autosave);
+        // Anteckningar sparas alltid; övriga flikar när inställningen är på.
+        let notes: std::collections::HashSet<u64> = self.docs.iter().filter(|d| self.is_note(d)).map(|d| d.id).collect();
+        let steps = self.autosave.poll_with(&self.docs, self.active, Self::now(ctx), focused, self.settings.autosave, &|d| notes.contains(&d.id));
         for step in steps {
             match step {
                 crate::autosave::Step::Notice(text) => self.notify(ctx, text, true),
                 crate::autosave::Step::Save(id) => {
-                    let Some(idx) = self.index_of(id) else { continue };
-                    let Some(path) = self.docs[idx].path.clone() else { continue };
-                    match self.docs[idx].save_to(&path) {
-                        Ok(warnings) => {
-                            self.after_save(idx, &path);
-                            if warnings.is_empty() {
-                                self.notify(ctx, t("Sparat automatiskt"), false);
-                            } else {
-                                let msg = missing_images(t("Sparat automatiskt"), &warnings);
-                                self.notify(ctx, msg, true);
-                            }
-                        }
-                        Err(e) => {
-                            self.autosave.mark_failed(&self.docs[idx]);
-                            self.notify(ctx, tf!("Automatisk sparning misslyckades: {e}", e = e), true);
-                        }
+                    if let Some(idx) = self.index_of(id) {
+                        self.autosave_doc(ctx, idx);
                     }
                 }
             }

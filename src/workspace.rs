@@ -253,6 +253,8 @@ enum NameKind {
     NewFile,
     NewDir,
     Rename,
+    /// En anteckning (`notes/`): namnet utan filändelse.
+    Note,
 }
 
 enum Prompt {
@@ -711,6 +713,17 @@ impl KladdApp {
         }
     }
 
+    /// Frågar efter ett nytt namn på en anteckning (utan filändelse).
+    pub(crate) fn ask_rename_note(&mut self, path: &Path) {
+        let input = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.ws.prompt = Some(Prompt::Name { kind: NameKind::Note, base: path.to_path_buf(), input, focus: true, error: None });
+    }
+
+    /// Frågar om filen ska flyttas till papperskorgen.
+    pub(crate) fn ask_delete(&mut self, path: &Path) {
+        self.ws.prompt = Some(Prompt::Delete(path.to_path_buf()));
+    }
+
     /// Dialogerna för nytt namn och borttagning.
     pub(crate) fn workspace_dialogs(&mut self, ctx: &egui::Context, p: &Palette) {
         let Some(prompt) = self.ws.prompt.as_mut() else { return };
@@ -731,7 +744,7 @@ impl KladdApp {
                 let (title, action) = match prompt {
                     Prompt::Name { kind: NameKind::NewFile, .. } => (t("Ny fil").to_owned(), t("Skapa")),
                     Prompt::Name { kind: NameKind::NewDir, .. } => (t("Ny mapp").to_owned(), t("Skapa")),
-                    Prompt::Name { kind: NameKind::Rename, .. } => (t("Byt namn").to_owned(), t("Byt namn")),
+                    Prompt::Name { kind: NameKind::Rename | NameKind::Note, .. } => (t("Byt namn").to_owned(), t("Byt namn")),
                     Prompt::Delete(path) => {
                         let n = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         (tf!("Ta bort {n}?", n = n), t("Ta bort"))
@@ -741,7 +754,7 @@ impl KladdApp {
                 ui.add_space(8.0);
                 match prompt {
                     Prompt::Name { input, focus, error, base, kind } => {
-                        if *kind != NameKind::Rename {
+                        if matches!(kind, NameKind::NewFile | NameKind::NewDir) {
                             ui.label(RichText::new(tf!("I {folder}", folder = base.display())).size(12.5).color(p.muted));
                             ui.add_space(6.0);
                         }
@@ -764,6 +777,9 @@ impl KladdApp {
                         if let Some(e) = error {
                             ui.add_space(6.0);
                             ui.label(RichText::new(e.as_str()).color(p.error));
+                        } else if *kind == NameKind::Note {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(t("Filen byter namn. Rubriken i anteckningen ändras inte.")).size(12.5).color(p.muted));
                         }
                     }
                     Prompt::Delete(path) => {
@@ -806,8 +822,14 @@ impl KladdApp {
                     NameKind::NewFile => create_file(&base, &input),
                     NameKind::NewDir => create_dir(&base, &input),
                     NameKind::Rename => rename_path(&base, &input),
+                    // Filändelsen behålls: utan den vore filen ingen anteckning längre.
+                    NameKind::Note => valid_name(&input).and_then(|n| {
+                        let ext = base.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "md".into());
+                        rename_path(&base, &format!("{n}.{ext}"))
+                    }),
                 };
                 match result {
+                    Ok(path) if kind == NameKind::Note => self.note_file_renamed(&base, &path),
                     Ok(path) => {
                         let parent = if kind == NameKind::Rename { base.parent().map(Path::to_path_buf) } else { Some(base.clone()) };
                         if let Some(parent) = &parent {
@@ -820,6 +842,7 @@ impl KladdApp {
                                 self.workspace_renamed(&base, &path);
                                 self.ws.reload_all(hidden);
                             }
+                            NameKind::Note => {}
                         }
                     }
                     Err(e) => {
@@ -828,8 +851,9 @@ impl KladdApp {
                     }
                 }
             }
-            Prompt::Delete(path) => match trash::delete(&path) {
+            Prompt::Delete(path) => match crate::platform::trash(&path) {
                 Ok(()) => {
+                    self.notes_deleted(&path);
                     self.ws.expanded.retain(|d| !d.starts_with(&path));
                     self.ws.reload_all(hidden);
                     let open = self.docs.iter().any(|d| d.path.as_ref().is_some_and(|p| p.starts_with(&path)));
@@ -842,7 +866,8 @@ impl KladdApp {
     }
 
     /// Flikar vars fil ligger under det omdöpta får den nya sökvägen.
-    fn workspace_renamed(&mut self, old: &Path, new: &Path) {
+    pub(crate) fn workspace_renamed(&mut self, old: &Path, new: &Path) {
+        self.notes_renamed(old, new);
         for d in &mut self.docs {
             if let Some(np) = d.path.as_deref().and_then(|p| moved(p, old, new)) {
                 d.path = Some(np);

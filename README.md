@@ -25,6 +25,7 @@ svenska och engelska. Allt beskrivs i [handboken](docs/handbok.md).
 Fäst viktiga flikar med högerklick och fortsätt med samma filer och delade vy nästa gång du startar Kladd.
 Välj *Även dokument* i `Ctrl+Shift+F` för att söka i text, PMD, Word, ODT, PDF, EPUB, PowerPoint och Excel.
 Under *Verktyg → Jämför dokument…* visas texten i två filer sida vid sida.
+[Anteckningsläget](docs/handbok.md#anteckningar) (`Ctrl+Shift+A`) visar en mapp med Markdown-filer som sökbara anteckningar som sparas av sig själva.
 
 ## Android
 
@@ -96,6 +97,7 @@ står i [handboken](docs/handbok.md#kortkommandon).
 | `Ctrl+Shift+M` | Byt mellan läsläge och redigering för Markdown och PMD |
 | `Ctrl+\` | Dela vyn |
 | `Ctrl+E` / `Ctrl+Shift+F` | Snabböppna / sök i filer |
+| `Ctrl+Shift+A` | Anteckningar |
 | `Ctrl+P` | Skriv ut |
 | `Ctrl+,` | Inställningar |
 

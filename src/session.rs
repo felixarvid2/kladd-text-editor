@@ -9,6 +9,9 @@ pub(super) struct Snapshot {
     tabs: Vec<Tab>,
     active: Option<PathBuf>,
     split: Option<([PathBuf; 2], bool, usize)>,
+    /// Fliken som anteckningsläget återanvänder.
+    #[serde(default)]
+    notes_tab: Option<PathBuf>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Tab {
@@ -28,7 +31,7 @@ pub(super) struct Tabs {
     waiting: bool,
     pending: Option<Snapshot>,
 }
-fn text_id(id: u64, pane: u8) -> Id {
+pub(super) fn text_id(id: u64, pane: u8) -> Id {
     Id::unique(("kladd-editor", id, pane))
 }
 impl KladdApp {
@@ -62,7 +65,7 @@ impl KladdApp {
         let state = if self.settings.restore_tabs { self.tab_snapshot() } else { Snapshot::default() };
         eframe::set_value(storage, KEY, &state);
     }
-    fn tab_snapshot(&self) -> Snapshot {
+    pub(super) fn tab_snapshot(&self) -> Snapshot {
         let path = |id| self.docs.get(self.index_of(id)?)?.path.clone();
         let split = self.panes.orient.and_then(|o| {
             Some(([path(self.panes.docs[0])?, path(self.panes.docs[1])?], o == Orient::Vertical, self.panes.active))
@@ -71,7 +74,12 @@ impl KladdApp {
             tabs: self.docs.iter().filter_map(|d| self.tab_state(d)).collect(),
             active: self.docs.get(self.active).and_then(|d| d.path.clone()),
             split,
+            notes_tab: self.notes.browse.and_then(path),
         }
+    }
+    /// Väntar flikarna från förra gången fortfarande på att öppnas?
+    pub(super) fn restoring_tabs(&self) -> bool {
+        !self.tabs_state.queue.is_empty() || self.tabs_state.pending.is_some()
     }
     pub(super) fn start_tabs(&mut self, mut state: Snapshot) {
         self.tabs_state.queue = std::mem::take(&mut state.tabs).into();
@@ -135,6 +143,11 @@ impl KladdApp {
             let index = |p: &PathBuf| self.docs.iter().position(|d| d.path.as_ref() == Some(p));
             if let Some(i) = state.active.as_ref().and_then(index) {
                 self.active = i;
+            }
+            if let Some(i) = state.notes_tab.as_ref().and_then(index) {
+                let id = self.docs[i].id;
+                self.notes.browse = Some(id);
+                self.notes.opened.insert(id);
             }
             if let Some(([a, b], vert, focus)) = state.split
                 && let (Some(l), Some(r)) = (index(&a), index(&b))

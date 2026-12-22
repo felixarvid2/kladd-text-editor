@@ -4,14 +4,18 @@
 pub const EN: &[(&str, &str)] = &[
     // Kommandoraden (main.rs)
     (
-        "Användning: kladd [--new-window] [FIL ...]\n\n\
+        "Användning: kladd [--new-window] [--notes | --new-note] [FIL ...]\n\n\
          Öppnar filerna i varsin flik. Om Kladd redan är öppet läggs\n\
          filerna till som nya flikar där.\n\n\
-         -n, --new-window   öppna ett separat fönster",
-        "Usage: kladd [--new-window] [FILE ...]\n\n\
+         -n, --new-window   öppna ett separat fönster\n    \
+         --notes        visa anteckningarna (även --anteckningar)\n    \
+         --new-note     börja på en ny anteckning",
+        "Usage: kladd [--new-window] [--notes | --new-note] [FILE ...]\n\n\
          Opens each file in its own tab. If Kladd is already running, the\n\
          files are added there as new tabs.\n\n\
-         -n, --new-window   open a separate window",
+         -n, --new-window   open a separate window\n    \
+         --notes        show the notes\n    \
+         --new-note     start a new note",
     ),
     ("kladd: kunde inte skapa {path}: {e}", "kladd: could not create {path}: {e}"),
     // Gemensamma ord

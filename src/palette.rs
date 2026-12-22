@@ -24,7 +24,7 @@ pub struct Palette {
 // -------------------------------------------------------------------------- fuzzy
 
 /// Gemener, och å/ä/ö/é utan prickar så att "sok" hittar "Sök".
-fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     match c {
         'å' | 'ä' | 'Å' | 'Ä' => 'a',
         'ö' | 'Ö' => 'o',
