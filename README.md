@@ -29,7 +29,7 @@ Under *Verktyg → Jämför dokument…* visas texten i två filer sida vid sida
 
 ## Android
 
-[Kladd för Android](android/README.md) finns som APK under [Releases](https://github.com/felixarvid2/kladd-text-editor/releases/latest).
+[Kladd för Android](android/README.md) finns som APK under [Releases](https://github.com/felixarvid2/kladd-text-editor/releases/tag/v2.29.0).
 Mobilappen har stöd för UTF-8-text, sök och ersätt samt lokala utkast från Android 8.
 Markdown och kod visas som ren text. Övriga funktioner på den här sidan gäller skrivbordsappen.
 
