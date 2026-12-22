@@ -1,6 +1,6 @@
 # Kladd för Android
 
-Hämta APK-filen från [GitHub Releases](https://github.com/felixarvid2/kladd-text-editor/releases/latest)
+Hämta APK-filen från [GitHub Releases](https://github.com/felixarvid2/kladd-text-editor/releases/tag/v2.29.0)
 och öppna den på en enhet med Android 8 eller senare. Tillåt installation från den källa du använder om Android frågar.
 
 Öppna en UTF-8-fil på högst 2 MiB eller skriv direkt. Markdown och kod redigeras som ren text.
