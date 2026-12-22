@@ -46,6 +46,26 @@ pub fn home_dir() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
+/// Användarens dokumentmapp, om systemet anger en.
+pub fn documents_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(root) = TEST_ROOT.get() {
+        return Some(root.join("home").join("Documents"));
+    }
+    dirs::document_dir()
+}
+
+/// Flyttar en fil eller mapp till papperskorgen. I gränssnittstesterna hamnar den i testmappens `trash`.
+pub fn trash(path: &Path) -> Result<(), String> {
+    #[cfg(test)]
+    if let Some(root) = TEST_ROOT.get() {
+        let to = root.join("trash");
+        std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        return std::fs::rename(path, to.join(path.file_name().unwrap_or_default())).map_err(|e| e.to_string());
+    }
+    trash::delete(path).map_err(|e| e.to_string())
+}
+
 /// Gör att barnprocesser inte öppnar ett konsolfönster på Windows (inget på andra system).
 pub fn quiet(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]

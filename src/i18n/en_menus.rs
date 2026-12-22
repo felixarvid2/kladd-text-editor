@@ -86,7 +86,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Visa dolda filer och mappar i mappträdet", "Show hidden files and folders in the folder tree"),
     ("Som .git, target och node_modules", "Such as .git, target and node_modules"),
     ("Rensa listan över senaste filer", "Clear Recent Files"),
-    ("Ställer tillbaka alla inställningar till grundvärdena. Öppna filer, senaste filer och arbetsmappen behålls.", "Resets all settings to their defaults. Open files, recent files and the working folder are kept."),
+    ("Ställer tillbaka alla inställningar till grundvärdena. Öppna filer, senaste filer, arbetsmappen och anteckningsmappen behålls.", "Resets all settings to their defaults. Open files, recent files, the working folder and the notes folder are kept."),
     ("Återställ alla inställningar…", "Reset All Settings…"),
     ("Ja, återställ", "Yes, Reset"),
     ("Inställningarna är återställda", "Settings have been reset"),

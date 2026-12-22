@@ -10,6 +10,7 @@ mod csv;
 mod autosave;
 mod bigfiles;
 mod bigtext;
+mod cli;
 mod codehl;
 mod doc;
 mod pmd;
@@ -57,6 +58,7 @@ mod menubar;
 mod mermaid;
 mod math;
 mod multicursor;
+mod notes;
 mod palette;
 mod vim;
 mod vim_ui;
@@ -88,39 +90,28 @@ mod brk_tests;
 #[cfg(test)]
 mod svg_tests;
 
-use std::path::PathBuf;
-
 fn main() -> eframe::Result {
     timing::init();
+    let cli = cli::parse(std::env::args_os().skip(1));
+    if cli.version {
+        println!("kladd {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if cli.help {
+        i18n::set_lang(i18n::LangSetting::Auto.resolve());
+        println!("{}", i18n::t(
+            "Användning: kladd [--new-window] [--notes | --new-note] [FIL ...]\n\n\
+             Öppnar filerna i varsin flik. Om Kladd redan är öppet läggs\n\
+             filerna till som nya flikar där.\n\n\
+             -n, --new-window   öppna ett separat fönster\n    \
+             --notes        visa anteckningarna (även --anteckningar)\n    \
+             --new-note     börja på en ny anteckning"
+        ));
+        return Ok(());
+    }
+    let cli::Cli { new_window, notes, files: wanted, .. } = cli;
     let mut files = Vec::new();
-    let mut new_window = false;
-    for arg in std::env::args_os().skip(1) {
-        let s = arg.to_string_lossy();
-        if s == "--version" || s == "-V" {
-            println!("kladd {}", env!("CARGO_PKG_VERSION"));
-            return Ok(());
-        }
-        if s == "--help" || s == "-h" {
-            i18n::set_lang(i18n::LangSetting::Auto.resolve());
-            println!("{}", i18n::t(
-                "Användning: kladd [--new-window] [FIL ...]\n\n\
-                 Öppnar filerna i varsin flik. Om Kladd redan är öppet läggs\n\
-                 filerna till som nya flikar där.\n\n\
-                 -n, --new-window   öppna ett separat fönster"
-            ));
-            return Ok(());
-        }
-        if s == "--new-window" || s == "-n" {
-            new_window = true;
-            continue;
-        }
-        if s.starts_with('-') {
-            continue;
-        }
-        let path = match s.strip_prefix("file://") {
-            Some(rest) => PathBuf::from(percent_decode(rest)),
-            None => PathBuf::from(&arg),
-        };
+    for path in wanted {
         if !path.exists() {
             // Skapa filen så att `kladd ny.md` fungerar som i andra editorer.
             if let Err(e) = std::fs::write(&path, "") {
@@ -132,8 +123,8 @@ fn main() -> eframe::Result {
         files.push(path);
     }
 
-    // Kör Kladd redan? Skicka då filerna dit och avsluta.
-    if !new_window && single::hand_over(&files) {
+    // Kör Kladd redan? Skicka då filerna (och önskan om anteckningar) dit och avsluta.
+    if !new_window && single::hand_over(&files, notes) {
         return Ok(());
     }
 
@@ -160,7 +151,11 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "kladd",
         options,
-        Box::new(move |cc| Ok(Box::new(app::KladdApp::new(cc, files, !new_window)))),
+        Box::new(move |cc| {
+            let mut app = app::KladdApp::new(cc, files, !new_window);
+            app.notes.start = notes;
+            Ok(Box::new(app))
+        }),
     )
 }
 

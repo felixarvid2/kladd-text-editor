@@ -115,6 +115,16 @@ pub fn read(root: &Path, path: &Path, ts_ms: u64) -> std::io::Result<Vec<u8>> {
     std::fs::read(version_file(&dir_for(root, path), ts_ms))
 }
 
+/// Filen har bytt namn: låt versionerna följa med. Har den nya sökvägen redan en historik (en tidigare fil med
+/// samma namn) blandas de inte.
+pub fn renamed(root: &Path, old: &Path, new: &Path) {
+    let (from, to) = (dir_for(root, old), dir_for(root, new));
+    if from.is_dir() && !to.exists() && std::fs::rename(&from, &to).is_ok() {
+        let index = Index { path: new.canonicalize().unwrap_or_else(|_| new.to_path_buf()).to_string_lossy().into_owned() };
+        let _ = std::fs::write(to.join("index.json"), serde_json::to_string(&index).unwrap_or_default());
+    }
+}
+
 /// Originalsökvägen som står i indexet för en historikmapp.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn original_path(dir: &Path) -> Option<PathBuf> {
@@ -357,6 +367,24 @@ mod tests {
     }
 
     const NOW: u64 = 100 * DAY_MS;
+
+    #[test]
+    fn versions_follow_a_renamed_file() {
+        let d = tmp("rename").canonicalize().unwrap();
+        let (root, a, b) = (d.join("hist"), d.join("a.md"), d.join("b.md"));
+        std::fs::write(&a, "ett").unwrap();
+        record(&root, &a, b"ett", NOW, &Limits::default()).unwrap();
+        std::fs::rename(&a, &b).unwrap();
+        renamed(&root, &a, &b);
+        assert_eq!(read(&root, &b, NOW).unwrap(), b"ett");
+        assert_eq!(original_path(&dir_for(&root, &b)), Some(b.clone()));
+        assert!(list(&root, &a).is_empty());
+        // En annan fils historik under det nya namnet lämnas i fred.
+        record(&root, &a, b"annan", NOW, &Limits::default()).unwrap();
+        renamed(&root, &a, &b);
+        assert_eq!(read(&root, &b, NOW).unwrap(), b"ett");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     #[test]
     fn prune_keeps_everything_from_the_last_hour() {

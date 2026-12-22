@@ -57,6 +57,9 @@ mod epub_glue;
 // Presentationer (.pptx) i en egen flikvy.
 #[path = "pptx/glue.rs"]
 mod pptx_glue;
+// Anteckningsläget (flikar, autosparning, panelens åtgärder).
+#[path = "notes/glue.rs"]
+mod notes_glue;
 
 const SETTINGS_KEY: &str = "kladd-settings";
 const TOPBAR_H: f32 = 46.0;
@@ -135,6 +138,12 @@ pub struct Settings {
     pub workspace_panel: bool,
     /// Dolda filer och mappar som .git, target och node_modules visas i trädet.
     pub workspace_hidden: bool,
+    /// Mappen med anteckningar; `None` = standardmappen (`notes::default_dir`).
+    pub notes_dir: Option<PathBuf>,
+    /// Anteckningspanelen är synlig.
+    pub notes_panel: bool,
+    /// Fästa anteckningar, relativt mappen med `/`.
+    pub notes_pinned: Vec<String>,
     /// Språk för gränssnittet ("Språk / Language").
     pub lang: crate::i18n::LangSetting,
     /// Autokorrigering medan man skriver (dialogen Autokorrigering…).
@@ -185,6 +194,9 @@ impl Default for Settings {
             workspace: None,
             workspace_panel: false,
             workspace_hidden: false,
+            notes_dir: None,
+            notes_panel: false,
+            notes_pinned: Vec::new(),
             lang: Default::default(),
             autocorrect: Default::default(),
             recent_commands: Vec::new(),
@@ -363,6 +375,8 @@ pub struct KladdApp {
     vim_view: crate::vim::View,
     /// Filträd och snabböppna (`workspace.rs`).
     pub(crate) ws: crate::workspace::State,
+    /// Anteckningsläget (`notes/`).
+    pub(crate) notes: crate::notes::State,
     /// Sök i filer (`find_files.rs`).
     pub(crate) ff: crate::find_files::State,
     /// Kommandopalett och inställningsfönster (`commands.rs`).
@@ -532,6 +546,7 @@ impl KladdApp {
             update: Default::default(),
             panes: Default::default(),
             ws: Default::default(),
+            notes: Default::default(),
             ff: Default::default(),
             cmd: Default::default(),
             git: Default::default(),
@@ -1037,6 +1052,11 @@ impl KladdApp {
     }
 
     fn request_close_tab(&mut self, idx: usize) {
+        // En anteckning sparas utan fråga; frågan ställs bara om det inte gick (filen har ändrats på disk).
+        if self.docs.get(idx).is_some_and(|d| d.dirty && self.is_note(d)) {
+            let ctx = self.tabs_state.ctx.clone().unwrap_or_default();
+            self.notes_flush(&ctx);
+        }
         let Some(doc) = self.docs.get(idx) else { return };
         if doc.dirty {
             self.active = idx;
@@ -1054,6 +1074,14 @@ impl KladdApp {
         self.store_epub_memory(idx);
         self.store_pptx_memory(idx);
         self.remember_closed(idx);
+        self.drop_tab(idx);
+        self.focus_editor = true;
+    }
+
+    /// Tar bort fliken och allt som hör till den, utan att den hamnar bland de stängda (`Ctrl+Shift+T`).
+    fn drop_tab(&mut self, idx: usize) {
+        self.notes_tab_closing(idx);
+        self.tabs_state.pinned.remove(&self.docs[idx].id);
         let doc = self.docs.remove(idx);
         self.autosave.forget(doc.id);
         self.recovery.forget(doc.id);
@@ -1072,7 +1100,6 @@ impl KladdApp {
         }
         // Rutor som visade fliken faller tillbaka på den aktiva fliken.
         self.panes.forget_doc(doc.id, self.docs.get(self.active).map(|d| d.id));
-        self.focus_editor = true;
     }
 
     pub(crate) fn index_of(&self, doc_id: u64) -> Option<usize> {
@@ -1445,9 +1472,14 @@ impl KladdApp {
         if batches.is_empty() {
             return;
         }
-        for Incoming::Open(files) in batches {
-            for f in files {
-                self.open_path(ctx, &f);
+        for incoming in batches {
+            match incoming {
+                Incoming::Open(files) => {
+                    for f in files {
+                        self.open_path(ctx, &f);
+                    }
+                }
+                Incoming::Notes(start) => self.notes.start = Some(start),
             }
         }
         ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -1624,11 +1656,17 @@ impl KladdApp {
         // Före Ctrl+F: Skift-varianterna måste tas först.
         self.workspace_shortcuts(ctx);
 
+        if hit(ctrl_shift, Key::A) {
+            self.notes_toggle();
+        }
         // Ctrl+Skift+N före Ctrl+N: `consume_shortcut` bryr sig inte om extra Skift.
         if hit(ctrl_shift, Key::N) {
             self.open_templates();
         } else if hit(ctrl_shift, Key::T) {
             self.reopen_tab(ctx);
+        } else if self.settings.notes_panel && hit(ctrl, Key::N) {
+            // I anteckningsläget är Ctrl+N en ny anteckning; Ctrl+T är alltid en ny flik.
+            self.notes_new(ctx);
         } else if hit(ctrl, Key::T) || hit(ctrl, Key::N) {
             self.new_tab();
         }
@@ -1778,6 +1816,7 @@ impl KladdApp {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             return;
         }
+        self.notes_before_exit(ctx);
         if let Some(idx) = self.docs.iter().position(|d| d.dirty) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
@@ -4055,6 +4094,7 @@ impl eframe::App for KladdApp {
         self.poll_big_loads(ctx);
         self.poll_legacy(ctx);
         self.resume_tabs(ctx);
+        self.notes_tick(ctx);
         if self.big.scanning() {
             ctx.request_repaint();
         }
@@ -4107,6 +4147,7 @@ impl eframe::App for KladdApp {
         self.pdf_sidebar(ui, &p);
         self.epub_sidebar(ui, &p);
         self.pptx_sidebar(ui, &p);
+        self.notes_panel(ui, &p);
         self.workspace_panel(ui, &p);
         self.nav_pane(ui, &p);
         self.preview(ui, &p);

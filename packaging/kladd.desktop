@@ -11,8 +11,19 @@ StartupWMClass=kladd
 StartupNotify=true
 Keywords=text;editor;texteditor;markdown;pmd;anteckningar;kod;code;anteckning;
 MimeType=text/plain;text/markdown;text/x-portable-markdown;text/x-markdown;text/x-rust;text/x-python;text/x-python3;application/json;application/toml;application/x-yaml;text/x-yaml;text/html;text/css;text/javascript;application/javascript;application/x-shellscript;text/x-shellscript;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-java;text/x-go;application/xml;text/xml;text/csv;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.ms-excel.sheet.binary.macroEnabled.12;application/vnd.ms-excel.sheet.macroEnabled.12;text/x-log;text/x-ini;text/x-tex;text/x-sql;text/x-lua;text/x-ruby;application/x-php;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.ms-word.document.macroEnabled.12;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.oasis.opendocument.text;application/pdf;
-Actions=new-window;
+Actions=new-note;notes;new-window;
+
+[Desktop Action new-note]
+Name=Ny anteckning
+Name[en]=New Note
+Exec=kladd --new-note
+
+[Desktop Action notes]
+Name=Anteckningar
+Name[en]=Notes
+Exec=kladd --notes
 
 [Desktop Action new-window]
 Name=Nytt fönster
+Name[en]=New Window
 Exec=kladd --new-window
