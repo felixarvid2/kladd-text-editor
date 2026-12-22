@@ -289,8 +289,10 @@ fn external_changes_are_never_overwritten() {
     ui.key(CTRL, Key::Y);
 
     // Med egna ändringar: varken automatisk sparning eller byte av anteckning skriver över.
-    ui.key(CTRL, Key::A);
-    ui.type_text("# Min text");
+    // Båda ändringarna sker mellan två bilder: annars kan texten hinna sparas automatiskt före den andras.
+    let doc = &mut ui.app_mut().docs[0];
+    doc.text = "# Min text".into();
+    doc.dirty = true;
     std::fs::write(&file, "# Annans text, längre\n").unwrap();
     ui.wait_until("beskedet", |a| a.toast.as_ref().is_some_and(|t| t.error && t.text.contains("ändrats på disk")));
     ui.click("B1");
