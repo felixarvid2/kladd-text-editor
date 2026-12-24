@@ -1,6 +1,8 @@
 # Bygger paket för Linux (.deb och AppImage), Windows (installationsprogram och zip) och
 # macOS (.dmg, universell) och skapar en GitHub-release med alla.
 #
+# macOS byggs bara när workflowen körs för hand med "Bygg också för macOS" ikryssat.
+#
 # Kodsignering är valfri och styrs av repots hemligheter (Settings → Secrets and variables
 # → Actions). Saknas hemligheterna byggs allt osignerat (Windows) respektive ad hoc-signerat
 # (macOS), precis som förut. Se docs/dev/signering.md för namn och hur man skaffar dem.
@@ -25,6 +27,10 @@ on:
     inputs:
       publish:
         description: "Publicera release (skapar taggen v<version> från Cargo.toml)"
+        type: boolean
+        default: false
+      macos:
+        description: "Bygg också för macOS (annars släpps bara Linux och Windows)"
         type: boolean
         default: false
       update_notes:
@@ -220,6 +226,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: inputs.macos
     needs: meta
     runs-on: macos-latest
     env:
@@ -346,7 +353,12 @@ jobs:
       id-token: write
       attestations: write
     needs: [meta, deb, appimage, windows, macos]
-    if: github.ref_type == 'tag' || inputs.publish
+    # Ett överhoppat macOS-jobb hindrar inte släppet, men ett som misslyckas gör det.
+    if: >-
+      !cancelled() && (github.ref_type == 'tag' || inputs.publish)
+      && needs.meta.result == 'success' && needs.deb.result == 'success'
+      && needs.appimage.result == 'success' && needs.windows.result == 'success'
+      && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
