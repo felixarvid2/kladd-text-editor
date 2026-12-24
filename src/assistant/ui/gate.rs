@@ -98,7 +98,8 @@ pub fn verdict(mode: Mode, class: Class, ask: bool) -> Verdict {
     }
 }
 
-/// Kommandona i registret. `None`: bara för användaren. Ett nytt kommando måste få en rad här (testet nedan).
+/// Kommandona i registret. `None`: bara för användaren (`file.reopen` skulle öppna en fil utan frågan om var den ligger;
+/// det gör `kladd_open`). Ett nytt kommando måste få en rad här (testet nedan).
 pub fn command_class(id: &str) -> Option<Class> {
     Some(match id {
         // Lämnar appen, skriver till disk, skickar text till en tjänst eller tar bort ett skydd.
@@ -117,7 +118,7 @@ pub fn command_class(id: &str) -> Option<Class> {
         | "file.new_presentation" | "file.new_presentation_template" | "file.open" | "file.save_as"
         | "file.save_template" | "file.save_copy" | "file.export_pmd" | "file.export_html" | "file.export_epub"
         | "file.export_notes" | "file.pptx_export_pdf" | "file.pptx_edit" | "file.pptx_edit_copy" | "file.print"
-        | "file.open_folder" | "file.close_folder" | "file.reopen" | "file.close_tab" | "edit.undo" | "edit.redo"
+        | "file.open_folder" | "file.close_folder" | "file.close_tab" | "edit.undo" | "edit.redo"
         | "edit.pdf_undo" | "edit.pdf_redo" | "view.wrap" | "view.line_numbers" | "view.vim" | "view.document"
         | "view.white_paper" | "view.theme" | "insert.image" | "insert.toc" | "insert.table" | "insert.footnote"
         | "insert.equation" | "insert.header" | "insert.footer" | "insert.section_break" | "insert.landscape"
@@ -425,8 +426,8 @@ mod tests {
     #[test]
     fn alla_kommandon_ar_bedomda() {
         for c in super::super::commands::ALL {
-            // Panelens eget kommando är användarens.
-            assert_eq!(command_class(c.id).is_none(), c.id == "view.ai", "{} saknar klass i command_class", c.id);
+            let own = ["view.ai", "file.reopen"].contains(&c.id);
+            assert_eq!(command_class(c.id).is_none(), own, "{} saknar klass i command_class", c.id);
         }
         assert_eq!(command_class("file.save"), Some(Class::Outside));
     }
@@ -438,6 +439,19 @@ mod tests {
             assert!(all.get(key).is_some(), "{key}");
             assert!(!key.starts_with("ai") && !["lsp_commands", "grammar_server", "workspace", "notes_dir"].contains(&key));
         }
+    }
+
+    /// Inställningar från en äldre version behålls, och assistenten är av tills den slås på.
+    #[test]
+    fn aldre_installningar() {
+        let mut old = serde_json::to_value(crate::app::Settings { font_size: 21.0, ai: true, ..Default::default() }).unwrap();
+        let again: crate::app::Settings = serde_json::from_value(old.clone()).unwrap();
+        assert!(again.ai);
+        for key in ["ai", "ai_panel", "ai_mode"] {
+            old.as_object_mut().unwrap().remove(key).unwrap();
+        }
+        let s: crate::app::Settings = serde_json::from_value(old).unwrap();
+        assert!(!s.ai && s.ai_mode == Mode::Direct && s.font_size == 21.0);
     }
 
     #[test]

@@ -344,3 +344,46 @@ fn varje_verktyg_har_en_plan_och_ett_utforande() {
     let private = Arc::clone(ui.app().ai.private.as_ref().unwrap());
     assert!(private.hides(std::path::Path::new("/etc/shadow")));
 }
+
+/// Ctrl+Alt+I får inte också bli Ctrl+I (kursiv i dokumentläget).
+#[test]
+fn genvagen_vaxlar_bara_panelen() {
+    let mut ui = start();
+    new(&mut ui, "document", Some("Hej du\n"));
+    ok(&mut ui, "kladd_select", json!({"text": "du"}));
+    ui.app_mut().focus_editor = true;
+    ui.h.run_steps(3);
+    let shown = ui.app().settings.ai_panel;
+    ui.key(egui::Modifiers::COMMAND | egui::Modifiers::ALT, egui::Key::I);
+    assert_eq!((ui.app().settings.ai_panel, text(&ui)), (!shown, "Hej du\n"));
+    ui.key(egui::Modifiers::COMMAND, egui::Key::I);
+    assert_eq!((ui.app().settings.ai_panel, text(&ui)), (!shown, "Hej *du*\n"));
+}
+
+#[test]
+fn git_fragar_fore_incheckning() {
+    use crate::git::run_text;
+    let mut ui = start();
+    let dir = ui.dir.path().to_owned();
+    ui.dir.write("a.txt", "ett\n");
+    ui.dir.write("id_rsa", "nyckel\n");
+    for args in [&["init", "-q"][..], &["config", "user.name", "Test"], &["config", "user.email", "test@example.com"], &["config", "commit.gpgsign", "false"], &["add", "."], &["commit", "-q", "-m", "första"]] {
+        run_text(&dir, args).unwrap();
+    }
+    let head = || run_text(&dir, &["log", "-1", "--format=%s"]).unwrap().trim().to_owned();
+    let ctx = ui.h.ctx.clone();
+    ui.app_mut().set_workspace(&ctx, &dir);
+    ui.wait_until("git-arkivet", |a| a.git.repo().is_some());
+    ui.dir.write("a.txt", "två\n");
+    ui.dir.write("id_rsa", "annan nyckel\n");
+    let diff = ok(&mut ui, "kladd_git", json!({"action": "diff"}));
+    assert!(diff.contains("+två") && !diff.contains("nyckel"), "{diff}");
+    ok(&mut ui, "kladd_git", json!({"action": "stage", "paths": ["a.txt"]}));
+    let commit = json!({"action": "commit", "message": "andra"});
+    assert!(call_with(&mut ui, Some(false), "kladd_git", commit.clone()).1);
+    assert_eq!(head(), "första");
+    asked(&mut ui, "kladd_git", commit);
+    assert_eq!(head(), "andra");
+    ui.app_mut().settings.ai_mode = Mode::Read;
+    assert!(no(&mut ui, "kladd_git", json!({"action": "push"})).contains("Bara läsa"));
+}
