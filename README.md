@@ -79,7 +79,7 @@ Hämta paketet för ditt system från [Releases](https://github.com/felixarvid2/
 - **Linux**: `sudo apt install ./kladd_*.deb`, eller kör AppImagen efter `chmod +x Kladd-*-x86_64.AppImage`.
 - **Windows**: kör `Kladd-<version>-windows-x64-setup.exe`, eller packa upp zip-filen. SmartScreen varnar eftersom
   programmet inte är signerat: välj *Mer information* och *Kör ändå*.
-- **macOS 11+**: öppna dmg-filen och dra Kladd till Program. Första gången: högerklicka på Kladd och välj *Öppna*.
+- **macOS 11+**: den senaste Mac-versionen är [2.30.0](https://github.com/felixarvid2/kladd-text-editor/releases/tag/v2.30.0). Öppna dmg-filen och dra Kladd till Program. Första gången: högerklicka på Kladd och välj *Öppna*.
 
 På Ubuntu och Debian kan du [uppdatera en befintlig `.deb`-installation](docs/handbok.md#kom-igång) direkt från Kladd. Klicka på *Hämta och installera* och godkänn uppdateringen i systemets lösenordsdialog.
 

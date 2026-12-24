@@ -7,8 +7,12 @@ Här står vad som är nytt i varje version av Kladd, med den senaste överst.
 ### Nytt
 
 - **AI-assistent för Linuxbygget [LFS](https://github.com/felixarvid2/LFS).** Be systemagenten att läsa, skriva, formatera, söka, fylla i arbetsböcker, ändra presentationer och PDF:er, hantera filer och använda git i Kladd. Den är av tills du slår på den i *Inställningar → AI-assistent*. Sedan visar `Ctrl+Alt+I` panelen.
-- Välj om assistenten ska göra ändringar direkt, fråga först eller bara läsa. Innan något sparas eller lämnar Kladd kommer alltid en fråga. Läs mer om [AI-assistenten i handboken](https://github.com/felixarvid2/kladd-text-editor/blob/v2.31.0/docs/handbok.md#ai-assistent).
+- Välj om assistenten ska göra ändringar direkt, fråga först eller bara läsa. Innan den sparar en fil eller pushar med git frågar Kladd alltid. Anteckningar, och filer när *Spara automatiskt* är på, sparas som vanligt av sig själva. Läs mer om [AI-assistenten i handboken](https://github.com/felixarvid2/kladd-text-editor/blob/v2.31.0/docs/handbok.md#ai-assistent).
 - `kladd --ai-check` provar anslutningen till agenten.
+
+### Bra att veta
+
+- Den här versionen finns för Linux och Windows. På Mac är [2.30.0](https://github.com/felixarvid2/kladd-text-editor/releases/tag/v2.30.0) den senaste.
 
 ## [2.30.0] – 2026-12-22
 
