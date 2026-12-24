@@ -2473,7 +2473,7 @@ fn paper_differs(p: &Palette, dark_theme: bool) -> bool {
 }
 
 /// Byteposition för första riktiga stycket: efter inledande `<!-- kladd: … -->`-rader och tomma rader.
-fn content_start(text: &str) -> usize {
+pub(crate) fn content_start(text: &str) -> usize {
     let mut pos = 0;
     for line in text.split_inclusive('\n') {
         let t = line.trim();

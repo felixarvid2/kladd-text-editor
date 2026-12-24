@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod assistant;
 mod autocorrect;
 mod autocorrect_ui;
 mod csv;
@@ -105,8 +106,20 @@ fn main() -> eframe::Result {
              filerna till som nya flikar där.\n\n\
              -n, --new-window   öppna ett separat fönster\n    \
              --notes        visa anteckningarna (även --anteckningar)\n    \
-             --new-note     börja på en ny anteckning"
+             --new-note     börja på en ny anteckning\n    \
+             --ai-check     prova anslutningen till AI-agenten (Linuxbygget LFS)"
         ));
+        return Ok(());
+    }
+    if cli.ai_check {
+        i18n::set_lang(i18n::LangSetting::Auto.resolve());
+        match app::assistant_ui::try_agent() {
+            Ok(()) => println!("{}", i18n::t("Anslutningen till agenten fungerar.")),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
         return Ok(());
     }
     let cli::Cli { new_window, notes, files: wanted, .. } = cli;

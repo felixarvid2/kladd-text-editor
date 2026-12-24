@@ -1,6 +1,6 @@
 [package]
 name = "kladd"
-version = "2.30.0"
+version = "2.31.0"
 edition = "2024"
 description = "Kladd – en lugn och snygg texteditor för txt, Markdown och kod"
 authors = ["Felix"]
@@ -72,6 +72,11 @@ symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav
 cpal = "0.18"
 calamine = { version = "0.40.0", features = ["dates"] }
 roxmltree = "0.21"
+# Assistenten (src/assistant): WebSocket till systemagenten på den här datorn, dess inställningsfil och en slumpad
+# nyckel till verktygsservern (MIT/Apache-2.0; toml och getrandom finns redan i trädet).
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+toml = "1"
+getrandom = "0.4"
 
 # Bara på Windows-värdar: bäddar in ikon och versionsinfo i kladd.exe.
 [target.'cfg(windows)'.build-dependencies]

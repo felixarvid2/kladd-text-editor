@@ -60,6 +60,9 @@ mod pptx_glue;
 // Anteckningsläget (flikar, autosparning, panelens åtgärder).
 #[path = "notes/glue.rs"]
 mod notes_glue;
+// AI-assistenten (panelen och det verktygen gör).
+#[path = "assistant/ui/mod.rs"]
+pub(crate) mod assistant_ui;
 
 const SETTINGS_KEY: &str = "kladd-settings";
 const TOPBAR_H: f32 = 46.0;
@@ -158,6 +161,10 @@ pub struct Settings {
     pub vim: bool,
     /// Dokumentlägets sidor är vita med dokumentets egna färger även i mörkt tema (som Word/LibreOffice).
     pub white_paper: bool,
+    /// AI-assistenten. Av tills man slår på den: då finns varken panel, anslutning eller verktyg.
+    pub ai: bool,
+    pub ai_panel: bool,
+    pub ai_mode: assistant_ui::Mode,
 }
 
 impl Default for Settings {
@@ -204,6 +211,9 @@ impl Default for Settings {
             lsp_commands: Vec::new(),
             vim: false,
             white_paper: true,
+            ai: false,
+            ai_panel: false,
+            ai_mode: Default::default(),
         }
     }
 }
@@ -387,6 +397,8 @@ pub struct KladdApp {
     pub(crate) csv: crate::csv::view::State,
     /// Språkserverklienten (`lsp/`).
     pub(crate) lsp: crate::lsp::Lsp,
+    /// AI-assistenten (`assistant/`).
+    pub(crate) ai: assistant_ui::State,
 }
 
 /// Gränssnittstester som kör hela appen utan fönster (se `docs/dev/gransnittstester.md`).
@@ -552,6 +564,7 @@ impl KladdApp {
             git: Default::default(),
             csv: Default::default(),
             lsp: Default::default(),
+            ai: Default::default(),
         };
         let (tx, rx) = channel();
         app.owns_socket = single_instance && single::listen(tx.clone(), ctx.clone());
@@ -1658,6 +1671,9 @@ impl KladdApp {
 
         if hit(ctrl_shift, Key::A) {
             self.notes_toggle();
+        }
+        if self.settings.ai && hit(Modifiers::COMMAND | Modifiers::ALT, Key::I) {
+            self.ai_toggle_panel();
         }
         // Ctrl+Skift+N före Ctrl+N: `consume_shortcut` bryr sig inte om extra Skift.
         if hit(ctrl_shift, Key::N) {
@@ -4101,6 +4117,7 @@ impl eframe::App for KladdApp {
         self.recovery.tick(ctx, &self.docs, self.settings.autosave_recovery);
         self.autosave_tick(ctx);
         self.lsp_tick(ctx);
+        self.ai_tick(ctx);
         if self.docs.get(self.active).map(|d| d.id) != self.last_active_id {
             self.last_active_id = self.docs.get(self.active).map(|d| d.id);
             self.find.current = None;
@@ -4141,6 +4158,7 @@ impl eframe::App for KladdApp {
         self.pptx_bar(ui, &p);
         self.git_tick(&ctx);
         self.status_bar(ui, &p);
+        self.ai_panel(ui, &p);
         self.lsp_panel(ui, &p);
         self.update.banner(ui, &ctx, &p, &mut self.settings);
         self.find_files_panel(ui, &p);

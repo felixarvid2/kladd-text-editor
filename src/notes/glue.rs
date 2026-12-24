@@ -99,10 +99,15 @@ impl KladdApp {
     /// Ny anteckning i den valda mappen. Filen skapas direkt (och mappen, om den saknas), så att allt i Kladd
     /// fungerar som vanligt; namnet följer sedan rubriken tills man lämnar anteckningen.
     pub(super) fn notes_new(&mut self, ctx: &egui::Context) {
+        self.notes_new_with(ctx, "# ");
+    }
+
+    /// Som `notes_new`, med text från början.
+    pub(super) fn notes_new_with(&mut self, ctx: &egui::Context, start: &str) {
         self.settings.notes_panel = true;
         self.notes_flush(ctx);
         // En tom ny anteckning finns redan: fortsätt på den.
-        if let Some(i) = self.fresh_note().filter(|&i| text::is_blank(&self.docs[i].text)) {
+        if let Some(i) = self.fresh_note().filter(|&i| text::is_blank(start) && text::is_blank(&self.docs[i].text)) {
             self.active = i;
             self.focus_editor = true;
             return;
@@ -110,8 +115,7 @@ impl KladdApp {
         self.notes.sync_dir(&self.settings.notes_dir);
         let root = self.notes.dir().to_path_buf();
         let dir = self.notes.folder.as_ref().map_or_else(|| root.clone(), |f| root.join(f));
-        const START: &str = "# ";
-        let path = match files::create(&dir, START) {
+        let path = match files::create(&dir, start) {
             Ok(p) => p,
             Err(e) => {
                 self.notify(ctx, tf!("Kunde inte skapa anteckningen: {e}", e = e), true);
@@ -127,10 +131,10 @@ impl KladdApp {
         self.notes.query.clear();
         self.notes_open(ctx, &path, false);
         self.notes.refresh();
-        if let Some(d) = self.docs.get(self.active).filter(|d| d.text == START) {
+        if let Some(d) = self.docs.get(self.active).filter(|d| d.text == start) {
             self.notes.fresh = d.path.clone().map(|p| (d.id, p));
             let mut state = TextEditState::default();
-            state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(START.chars().count()))));
+            state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(start.chars().count()))));
             state.store(ctx, editor_id(d.id));
         }
     }

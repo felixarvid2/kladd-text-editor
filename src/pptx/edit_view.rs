@@ -38,7 +38,7 @@ enum Grip {
     Rotate,
 }
 
-struct Drag {
+pub(super) struct Drag {
     grip: Grip,
     shape: ShapeInfo,
     /// De andra markerade formerna som flyttas med (bara vid `Grip::Move`).
@@ -76,7 +76,7 @@ pub struct Editor {
     /// Redigeringsläget är på (annars visning).
     pub on: bool,
     pub sel: Option<Sel>,
-    drag: Option<Drag>,
+    pub(super) drag: Option<Drag>,
     pub text: Option<TextState>,
     /// Fler markerade former förutom `sel` (flervalsmarkering).
     pub more: Vec<Sel>,
@@ -86,7 +86,7 @@ pub struct Editor {
     /// Dragrutan som markerar former: (start, nu) i bildens punkter.
     band: Option<((f32, f32), (f32, f32))>,
     /// Anteckningarna under redigering (bild, text).
-    notes: Option<(usize, String)>,
+    pub(super) notes: Option<(usize, String)>,
     /// Meddelanden till appen (text, fel?).
     pub notices: Vec<(String, bool)>,
     picture: Option<Receiver<Option<PathBuf>>>,

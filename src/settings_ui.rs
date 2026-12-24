@@ -15,13 +15,18 @@ pub enum Section {
     Editor,
     Document,
     Pdf,
+    Ai,
     Advanced,
 }
 
 impl Section {
-    pub const ALL: [Section; 5] = [Section::General, Section::Editor, Section::Document, Section::Pdf, Section::Advanced];
+    pub const ALL: [Section; 6] = [Section::General, Section::Editor, Section::Document, Section::Pdf, Section::Ai, Section::Advanced];
 
     fn matches(self, query: &str) -> bool {
+        // Agenten finns bara i Linuxbygget LFS.
+        if self == Self::Ai && !cfg!(target_os = "linux") {
+            return false;
+        }
         let options: &[&str] = match self {
             Self::General => &[
                 "Språk",
@@ -49,6 +54,7 @@ impl Section {
                 "LanguageTool",
             ],
             Self::Pdf => &["Glöm sparade vyer", "Zoom", "Rotation"],
+            Self::Ai => &["AI-assistent", "Slå på AI-assistenten", "Gör direkt", "Fråga först", "Bara läsa", "goose"],
             Self::Advanced => &[
                 "Visa dolda filer och mappar i mappträdet",
                 "Rensa listan över senaste filer",
@@ -67,6 +73,7 @@ impl Section {
             Section::Editor => "Redigerare",
             Section::Document => "Dokument",
             Section::Pdf => "PDF",
+            Section::Ai => "AI-assistent",
             Section::Advanced => "Avancerat",
         }
     }
@@ -186,6 +193,7 @@ impl KladdApp {
             Section::Editor => self.page_editor(ui, ctx, p),
             Section::Document => self.page_document(ui, p, win),
             Section::Pdf => self.page_pdf(ui, p),
+            Section::Ai => self.page_ai(ui, ctx, p),
             Section::Advanced => self.page_advanced(ui, ctx, p, win),
         }
     }
@@ -265,6 +273,44 @@ impl KladdApp {
                 self.notes_set_dir(ctx, None);
             }
         });
+    }
+
+    fn page_ai(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette) {
+        use crate::app::assistant_ui::{Mode, Test};
+        let muted = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(p.muted));
+        heading(ui, t("AI-assistent"));
+        let mut on = self.settings.ai;
+        if ui.checkbox(&mut on, t("Slå på AI-assistenten")).changed() {
+            self.ai_set(on);
+        }
+        muted(ui, t("Assistenten är systemagenten i Linuxbygget LFS (goose) och kan göra nästan allt i Kladd åt dig: läsa, skriva, formatera, fylla i tabeller, ändra presentationer, spara och använda git. Vilken språkmodell den använder ställs in i systemet, inte här."));
+        muted(ui, t("Det du skriver, och det i dina dokument som assistenten läser för att svara, skickas till den språkmodellen. Lösenord och nycklar som Kladd känner igen stryks först, och filer som systemet har undantagit läses aldrig."));
+        if !self.settings.ai {
+            return;
+        }
+        heading(ui, t("Vad den får göra"));
+        for m in Mode::ALL {
+            ui.radio_value(&mut self.settings.ai_mode, m, m.label());
+            ui.indent(m.label(), |ui| muted(ui, m.hint()));
+        }
+        heading(ui, t("Anslutning"));
+        ui.horizontal(|ui| {
+            let running = matches!(self.ai.test, Some(Test::Running));
+            if ui.add_enabled(!running, egui::Button::new(t("Prova anslutningen"))).clicked() {
+                self.ai_test(ctx);
+            }
+            if running {
+                ui.spinner();
+            }
+        });
+        match &self.ai.test {
+            Some(Test::Done(Ok(()))) => drop(ui.label(t("Anslutningen till agenten fungerar."))),
+            Some(Test::Done(Err(e))) => drop(ui.label(RichText::new(e).color(p.error))),
+            _ => {}
+        }
+        if ui.button(t("Visa AI-assistenten")).clicked() {
+            self.settings.ai_panel = true;
+        }
     }
 
     fn page_document(&mut self, ui: &mut Ui, p: &Palette, win: &mut Window) {
@@ -385,6 +431,7 @@ impl KladdApp {
             recent_commands: old.recent_commands,
             ..Settings::default()
         };
+        self.ai_set(false);
         crate::theme::set_dark(ctx, self.settings.dark);
         i18n::set_lang(self.settings.lang.resolve());
         self.notify(ctx, t("Inställningarna är återställda"), false);

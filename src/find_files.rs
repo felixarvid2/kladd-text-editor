@@ -97,7 +97,7 @@ fn file_hits(text: &str, query: &search::TextSearcher, markup: bool, limit: usiz
         .collect()
 }
 
-fn make_hit(text: &str, line: usize, start: usize, end: usize) -> Hit {
+pub(crate) fn make_hit(text: &str, line: usize, start: usize, end: usize) -> Hit {
     // Begränsa också sökningen efter radslut. En rad kan vara flera MiB.
     let lo = text.floor_char_boundary(start.saturating_sub(40));
     let hi = text.ceil_char_boundary((start + PREVIEW_CHARS * 2 + 1).min(text.len()));

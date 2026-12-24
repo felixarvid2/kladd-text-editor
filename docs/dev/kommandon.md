@@ -34,13 +34,16 @@ kommandona anropa appens privata funktioner och fält direkt; de andra filerna g
    i lägets egna `*_shortcuts`). Registret bara visar texten. Kontrollera att kombinationen är ledig
    (sök i `app.rs`, `word/` och `pdfview/`).
 
+4. Säg vad AI-assistenten får göra med kommandot i `command_class` (`src/assistant/ui/gate.rs`). Testet
+   `alla_kommandon_ar_bedomda` misslyckas annars.
+
 Tillägg på raden (byggarmetoder):
 
 | Metod | Betydelse |
 |---|---|
 | `.sep()` | avdelare före raden i menyn |
 | `.checked(\|e\| e.settings.wrap)` | växlare: bock när closuren ger sant |
-| `.scope(Scope::Word)` / `Scope::Pdf` | bara i dokumentläget / PDF-visaren: dolt i menyerna i andra lägen, nedtonat i paletten |
+| `.scope(Scope::Word)` / `Scope::Pdf` / `Scope::Ai` | bara i dokumentläget / PDF-visaren / när AI-assistenten är påslagen: dolt i menyerna i andra lägen, nedtonat i paletten |
 | `.palette_only()` | syns inte i menyerna, bara i paletten (t.ex. inställningar som också finns i Inställningar) |
 
 **Id:n** är `grupp.namn`, stabila och unika (testas). De sparas i `Settings.recent_commands`, så byt aldrig id på ett

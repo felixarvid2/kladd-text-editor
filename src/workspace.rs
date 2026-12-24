@@ -819,9 +819,9 @@ impl KladdApp {
         match prompt {
             Prompt::Name { kind, base, input, error: _, focus: _ } => {
                 let result = match kind {
-                    NameKind::NewFile => create_file(&base, &input),
-                    NameKind::NewDir => create_dir(&base, &input),
-                    NameKind::Rename => rename_path(&base, &input),
+                    NameKind::NewFile => self.ws_create(&base, &input, false),
+                    NameKind::NewDir => self.ws_create(&base, &input, true),
+                    NameKind::Rename => self.ws_rename(&base, &input),
                     // Filändelsen behålls: utan den vore filen ingen anteckning längre.
                     NameKind::Note => valid_name(&input).and_then(|n| {
                         let ext = base.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "md".into());
@@ -830,39 +830,53 @@ impl KladdApp {
                 };
                 match result {
                     Ok(path) if kind == NameKind::Note => self.note_file_renamed(&base, &path),
-                    Ok(path) => {
-                        let parent = if kind == NameKind::Rename { base.parent().map(Path::to_path_buf) } else { Some(base.clone()) };
-                        if let Some(parent) = &parent {
-                            self.ws.expand(parent, hidden);
-                        }
-                        match kind {
-                            NameKind::NewFile => self.open_path(ctx, &path),
-                            NameKind::NewDir => self.ws.expand(&path, hidden),
-                            NameKind::Rename => {
-                                self.workspace_renamed(&base, &path);
-                                self.ws.reload_all(hidden);
-                            }
-                            NameKind::Note => {}
-                        }
-                    }
+                    Ok(path) => match kind {
+                        NameKind::NewFile => self.open_path(ctx, &path),
+                        NameKind::NewDir => self.ws.expand(&path, hidden),
+                        NameKind::Rename | NameKind::Note => {}
+                    },
                     Err(e) => {
                         // Behåll dialogen med felet.
                         self.ws.prompt = Some(Prompt::Name { kind, base, input, focus: true, error: Some(e) });
                     }
                 }
             }
-            Prompt::Delete(path) => match crate::platform::trash(&path) {
-                Ok(()) => {
-                    self.notes_deleted(&path);
-                    self.ws.expanded.retain(|d| !d.starts_with(&path));
-                    self.ws.reload_all(hidden);
-                    let open = self.docs.iter().any(|d| d.path.as_ref().is_some_and(|p| p.starts_with(&path)));
+            Prompt::Delete(path) => match self.ws_trash(&path) {
+                Ok(open) => {
                     let msg = if open { t("Flyttade till papperskorgen. En öppen flik pekar på den borttagna filen.") } else { t("Flyttade till papperskorgen") };
                     self.notify(ctx, msg, false);
                 }
                 Err(e) => self.notify(ctx, tf!("Kunde inte flytta till papperskorgen: {e}", e = e), true),
             },
         }
+    }
+
+    /// Skapar en tom fil eller en mapp i `dir` och visar den i trädet.
+    pub(crate) fn ws_create(&mut self, dir: &Path, name: &str, folder: bool) -> Result<PathBuf, String> {
+        let path = if folder { create_dir(dir, name) } else { create_file(dir, name) }?;
+        self.ws.expand(dir, self.settings.workspace_hidden);
+        Ok(path)
+    }
+
+    /// Byter namn på en fil eller mapp; öppna flikar och trädet följer med.
+    pub(crate) fn ws_rename(&mut self, path: &Path, name: &str) -> Result<PathBuf, String> {
+        let new = rename_path(path, name)?;
+        let hidden = self.settings.workspace_hidden;
+        if let Some(parent) = path.parent() {
+            self.ws.expand(parent, hidden);
+        }
+        self.workspace_renamed(path, &new);
+        self.ws.reload_all(hidden);
+        Ok(new)
+    }
+
+    /// Flyttar till papperskorgen. Sant om en öppen flik fortfarande pekar dit.
+    pub(crate) fn ws_trash(&mut self, path: &Path) -> Result<bool, String> {
+        crate::platform::trash(path)?;
+        self.notes_deleted(path);
+        self.ws.expanded.retain(|d| !d.starts_with(path));
+        self.ws.reload_all(self.settings.workspace_hidden);
+        Ok(self.docs.iter().any(|d| d.path.as_ref().is_some_and(|p| p.starts_with(path))))
     }
 
     /// Flikar vars fil ligger under det omdöpta får den nya sökvägen.

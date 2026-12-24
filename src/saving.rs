@@ -108,34 +108,41 @@ impl KladdApp {
             Action::Restore(ts) => (ts, true),
             Action::OpenNew(ts) => (ts, false),
         };
-        let loaded = crate::history::read(&crate::history::root(), &dlg.path, ts)
-            .map_err(|e| tf!("Versionen kunde inte läsas: {e}", e = e))
-            .and_then(|bytes| Document::from_version(self.next_id, &dlg.path, &bytes));
-        let version = match loaded {
-            Ok(v) => v,
-            Err(e) => {
-                self.notify(ctx, e, true);
-                self.history = Some(dlg);
-                return;
-            }
-        };
-        if restore {
-            let Some(idx) = self.index_of(dlg.doc_id) else { return };
-            self.active = idx;
-            crate::history_ui::restore_into(ctx, &mut self.docs[idx], version);
-            let id = self.docs[idx].id;
-            self.hl.forget(id);
-            self.big.forget(id);
-            self.word.forget(id);
-            self.find.current = None;
-            self.focus_editor = true;
-            self.notify(ctx, t("Återställde versionen (ångra med Ctrl+Z)"), false);
+        let done = if restore {
+            self.restore_version(ctx, dlg.doc_id, &dlg.path, ts)
         } else {
-            self.next_id += 1;
-            self.docs.push(version);
-            self.active = self.docs.len() - 1;
-            self.focus_editor = true;
+            self.load_version(&dlg.path, ts).map(|version| {
+                self.next_id += 1;
+                self.docs.push(version);
+                self.active = self.docs.len() - 1;
+                self.focus_editor = true;
+            })
+        };
+        if let Err(e) = done {
+            self.notify(ctx, e, true);
+            self.history = Some(dlg);
         }
+    }
+
+    fn load_version(&self, path: &Path, ts: u64) -> Result<Document, String> {
+        crate::history::read(&crate::history::root(), path, ts)
+            .map_err(|e| tf!("Versionen kunde inte läsas: {e}", e = e))
+            .and_then(|bytes| Document::from_version(self.next_id, path, &bytes))
+    }
+
+    /// Lägger tillbaka en sparad version i fliken, som ett ångra-steg.
+    pub(super) fn restore_version(&mut self, ctx: &egui::Context, doc_id: u64, path: &Path, ts: u64) -> Result<(), String> {
+        let version = self.load_version(path, ts)?;
+        let Some(idx) = self.index_of(doc_id) else { return Ok(()) };
+        self.active = idx;
+        crate::history_ui::restore_into(ctx, &mut self.docs[idx], version);
+        self.hl.forget(doc_id);
+        self.big.forget(doc_id);
+        self.word.forget(doc_id);
+        self.find.current = None;
+        self.focus_editor = true;
+        self.notify(ctx, t("Återställde versionen (ångra med Ctrl+Z)"), false);
+        Ok(())
     }
 
     pub(super) fn write_doc(&mut self, ctx: &egui::Context, idx: usize, path: &Path, then_close: bool, exit: bool) {

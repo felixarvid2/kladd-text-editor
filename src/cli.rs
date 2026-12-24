@@ -9,6 +9,8 @@ use crate::notes::Start;
 pub struct Cli {
     pub version: bool,
     pub help: bool,
+    /// Prova anslutningen till AI-agenten och skriv ut hur det gick.
+    pub ai_check: bool,
     /// Ett separat fönster i stället för det som redan är öppet.
     pub new_window: bool,
     /// Anteckningsläget (`--notes`) eller en ny anteckning (`--new-note`).
@@ -24,6 +26,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Cli {
         match &*s {
             "--version" | "-V" => cli.version = true,
             "--help" | "-h" => cli.help = true,
+            "--ai-check" => cli.ai_check = true,
             "--new-window" | "-n" => cli.new_window = true,
             // En ny anteckning visar också panelen, så den vinner om båda anges.
             "--notes" | "--anteckningar" => cli.notes = cli.notes.or(Some(Start::Show)),
@@ -63,7 +66,7 @@ mod tests {
         assert!(c.new_window && !c.version && !c.help);
         assert_eq!(c.files, [PathBuf::from("a b.md"), PathBuf::from("/tmp/å.md")]);
         assert_eq!(c.notes, Some(Start::Show));
-        assert!(p(&["--version"]).version && p(&["-h"]).help);
+        assert!(p(&["--version"]).version && p(&["-h"]).help && p(&["--ai-check"]).ai_check);
         assert_eq!(p(&[]), Cli::default());
     }
 }

@@ -381,3 +381,82 @@ fn excel_search_uses_unsaved_cells_and_locations() {
     book.restore_location((name.clone(), row, col));
     assert_eq!(book.location(), (name.clone(), 1, 3));
 }
+
+fn karta(v: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+    v.as_object().unwrap().clone()
+}
+
+#[test]
+fn excel_verktyg_laser_celler() {
+    let book = Workbook::open(example(), "xlsx").unwrap();
+    let all = book.tool_read(None, None).unwrap();
+    assert_eq!(all["sheet"], "År & pris");
+    assert_eq!(all["sheets"][1], "Blad1");
+    assert_eq!(all["cells"]["B2"], "99");
+    assert_eq!(all["cells"]["D2"], "Hej");
+    assert_eq!(all["editable"], true);
+    let other = book.tool_read(Some("blad1"), Some("C1:A3")).unwrap();
+    assert_eq!(other["cells"]["B2"], "=2+3");
+    assert_eq!(other["values"]["B2"], "5");
+    assert_eq!(other["editable"], false);
+    let part = book.tool_read(None, Some("C1:D3")).unwrap();
+    assert!(part["cells"].get("B2").is_none() && part["cells"]["D2"] == "Hej");
+    let err = book.tool_read(Some("Nej"), None).unwrap_err();
+    assert!(err.contains("Blad1") && err.contains("År & pris"));
+    assert!(book.tool_read(None, Some("A1:??")).is_err());
+}
+
+#[test]
+fn excel_verktyg_skriver_ett_ångrasteg() {
+    let mut book = Workbook::blank().unwrap();
+    let msg = book.tool_set(None, &karta(serde_json::json!({"A1": "Namn", "B1": 2.5, "C1": true, "A2": 3, "B2": "=B1*2"}))).unwrap();
+    assert!(msg.starts_with("Ändrade 5 celler"));
+    assert_eq!(book.sheets[0].input((0, 1)), "2.5");
+    assert_eq!(book.sheets[0].input((0, 2)), "TRUE");
+    assert_eq!(book.sheets[0].input((1, 0)), "3");
+    assert!(book.dirty());
+    book.undo(false);
+    assert!(!book.dirty());
+    assert_eq!(book.sheets[0].input((0, 0)), "");
+    book.undo(true);
+    assert!(book.dirty());
+    assert_eq!(book.sheets[0].input((1, 1)), "=B1*2");
+    assert_eq!(book.sheets[0].input((0, 0)), "Namn");
+    // Tom sträng och null tömmer.
+    book.tool_set(None, &karta(serde_json::json!({"A1": null, "A2": ""}))).unwrap();
+    assert_eq!(book.sheets[0].input((0, 0)), "");
+    book.undo(false);
+    assert_eq!(book.sheets[0].input((0, 0)), "Namn");
+    assert_eq!(book.sheets[0].input((1, 0)), "3");
+}
+
+#[test]
+fn excel_verktyg_ogiltigt_ändrar_inget() {
+    let mut book = Workbook::open(example(), "xlsx").unwrap();
+    let before = book.bytes().unwrap();
+    for cells in [
+        serde_json::json!({"A1": "x", "ZZZZ9": "y"}),
+        serde_json::json!({"A1": "x", "B1": [1]}),
+        serde_json::json!({"A1": "x", "B7": "y"}),
+        serde_json::json!({"A1": "x", "B1": "a".repeat(40_000)}),
+        serde_json::json!({}),
+    ] {
+        assert!(book.tool_set(None, &karta(cells)).is_err());
+        assert!(!book.dirty() && book.undo.is_empty());
+    }
+    assert!(book.tool_set(Some("Blad1"), &karta(serde_json::json!({"A1": "x"}))).is_err());
+    assert!(book.tool_set(Some("Saknas"), &karta(serde_json::json!({"A1": "x"}))).is_err());
+    let many: serde_json::Map<_, _> = (1..=2001).map(|i| (format!("A{i}"), "x".into())).collect();
+    assert!(book.tool_set(None, &many).is_err());
+    assert_eq!(book.bytes().unwrap(), before);
+}
+
+#[test]
+fn excel_verktyg_sparas_och_laddas_om() {
+    let mut book = Workbook::open(example(), "xlsx").unwrap();
+    book.tool_set(Some("År & pris"), &karta(serde_json::json!({"E5": "Ny", "B2": 100}))).unwrap();
+    assert_eq!(book.location().0, "År & pris");
+    let again = Workbook::open(book.bytes().unwrap(), "xlsx").unwrap();
+    assert_eq!(again.sheets[0].input((4, 4)), "Ny");
+    assert_eq!(again.sheets[0].input((1, 1)), "100");
+}

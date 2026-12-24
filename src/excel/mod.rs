@@ -115,7 +115,10 @@ impl Sheet {
     }
 
     fn editable(&self) -> bool {
-        let (r, c) = self.selected;
+        self.writable(self.selected)
+    }
+
+    fn writable(&self, (r, c): Pos) -> bool {
         self.part.is_some()
             && !self.locked.iter().any(|&((y, x), (yy, xx))| (y..=yy).contains(&r) && (x..=xx).contains(&c))
     }
@@ -157,6 +160,8 @@ struct Change {
     pos: Pos,
     previous: Option<String>,
     revision: u64,
+    // Ändringar med samma batch (inte 0) ångras och görs om som ett steg.
+    batch: u64,
 }
 
 pub struct Workbook {
@@ -294,43 +299,54 @@ impl Workbook {
     }
 
     fn edit(&mut self, text: String) {
-        let sheet = &mut self.sheets[self.active];
-        let pos = sheet.selected;
-        if !sheet.editable() || sheet.input(pos) == text {
-            return;
+        let sheet = &self.sheets[self.active];
+        if sheet.editable() {
+            self.put(self.active, sheet.selected, text, 0);
         }
-        for rule in &mut sheet.rules {
+    }
+
+    // Skriver en cell och för in den i ångrahistoriken. Returnerar om något ändrades.
+    fn put(&mut self, sheet: usize, pos: Pos, text: String, batch: u64) -> bool {
+        let s = &mut self.sheets[sheet];
+        if s.input(pos) == text {
+            return false;
+        }
+        for rule in &mut s.rules {
             rule.invalidate(pos);
         }
-        let previous = sheet.edits.insert(pos, text);
-        if !self.view.typing {
-            self.undo.push(Change { sheet: self.active, pos, previous, revision: self.revision });
+        let previous = s.edits.insert(pos, text);
+        if batch != 0 || !self.view.typing {
+            self.undo.push(Change { sheet, pos, previous, revision: self.revision, batch });
         }
         self.redo.clear();
         self.serial += 1;
         self.revision = self.serial;
-        sheet.include(pos);
+        s.include(pos);
+        true
     }
 
     fn undo(&mut self, redo: bool) {
         let (from, to) = if redo { (&mut self.redo, &mut self.undo) } else { (&mut self.undo, &mut self.redo) };
-        let Some(mut change) = from.pop() else {
-            return;
-        };
-        self.active = change.sheet;
-        let sheet = &mut self.sheets[self.active];
-        sheet.selected = change.pos;
-        for rule in &mut sheet.rules {
-            rule.invalidate(change.pos);
+        while let Some(mut change) = from.pop() {
+            self.active = change.sheet;
+            let sheet = &mut self.sheets[self.active];
+            sheet.selected = change.pos;
+            for rule in &mut sheet.rules {
+                rule.invalidate(change.pos);
+            }
+            change.previous = match change.previous {
+                Some(s) => sheet.edits.insert(change.pos, s),
+                None => sheet.edits.remove(&change.pos),
+            };
+            std::mem::swap(&mut change.revision, &mut self.revision);
+            let batch = change.batch;
+            to.push(change);
+            self.view.typing = false;
+            self.view.reveal = true;
+            if batch == 0 || from.last().is_none_or(|c| c.batch != batch) {
+                break;
+            }
         }
-        change.previous = match change.previous {
-            Some(s) => sheet.edits.insert(change.pos, s),
-            None => sheet.edits.remove(&change.pos),
-        };
-        std::mem::swap(&mut change.revision, &mut self.revision);
-        to.push(change);
-        self.view.typing = false;
-        self.view.reveal = true;
     }
 }
 
@@ -381,5 +397,117 @@ impl Workbook {
                 Part { label: s.name.clone(), text, location: Location::Sheet(s.name.clone(), cells.into()) }
             })
             .collect()
+    }
+}
+
+// Verktygsfunktioner för assistenten. Felen är korta meningar riktade till modellen.
+const TOOL_CELLS: usize = 2000;
+const TOOL_CHARS: usize = 40_000;
+const CELL_CHARS: usize = 32_767;
+
+impl Workbook {
+    fn tool_sheet(&self, name: Option<&str>) -> std::result::Result<usize, String> {
+        let Some(name) = name else { return Ok(self.active) };
+        let found = self.sheets.iter().position(|s| s.name == name);
+        let found = found.or_else(|| self.sheets.iter().position(|s| s.name.to_lowercase() == name.to_lowercase()));
+        found.ok_or_else(|| {
+            let names: Vec<_> = self.sheets.iter().map(|s| s.name.as_str()).collect();
+            format!("Bladet ”{name}” finns inte. Blad: {}.", names.join(", "))
+        })
+    }
+
+    pub(crate) fn tool_read(&self, sheet: Option<&str>, range: Option<&str>) -> std::result::Result<serde_json::Value, String> {
+        let i = self.tool_sheet(sheet)?;
+        let s = &self.sheets[i];
+        let ((r0, c0), (r1, c1)) = match range {
+            Some(range) => {
+                let (a, b) = package::bounds(range.trim()).ok_or_else(|| format!("Ogiltigt område ”{range}”. Använd t.ex. A1:D20."))?;
+                ((a.0.min(b.0), a.1.min(b.1)), (a.0.max(b.0), a.1.max(b.1)))
+            }
+            None => ((0, 0), s.extent),
+        };
+        // Båda kartorna är sorterade: de första gränserna räcker för de första cellerna.
+        let rows = (r0, 0)..=(r1, COLS);
+        let mut found = std::collections::BTreeSet::new();
+        for pos in s.cells.range(rows.clone()).map(|(p, _)| p).chain(s.edits.range(rows).map(|(p, _)| p)) {
+            if (c0..=c1).contains(&pos.1) && !s.input(*pos).is_empty() {
+                found.insert(*pos);
+            }
+            if found.len() > TOOL_CELLS * 2 {
+                break;
+            }
+        }
+        let (mut cells, mut values) = (serde_json::Map::new(), serde_json::Map::new());
+        let (mut chars, mut truncated) = (0, false);
+        for pos in found {
+            let input = s.input(pos);
+            let value = s.cells.get(&pos).filter(|v| v.formula.is_some() && !s.edits.contains_key(&pos) && !v.value.is_empty());
+            chars += input.chars().count() + value.map_or(0, |v| v.value.chars().count()) + 10;
+            if cells.len() >= TOOL_CELLS || chars > TOOL_CHARS {
+                truncated = true;
+                break;
+            }
+            cells.insert(address(pos), input.into());
+            if let Some(v) = value {
+                values.insert(address(pos), v.value.as_str().into());
+            }
+        }
+        Ok(serde_json::json!({
+            "sheet": s.name,
+            "sheets": self.sheets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            "editable": s.part.is_some(),
+            "selected": address(s.selected),
+            "cells": cells,
+            "values": values,
+            "truncated": truncated,
+        }))
+    }
+
+    // Allt kontrolleras först så att inget ändras vid fel. Alla celler blir ett ångrasteg.
+    pub(crate) fn tool_set(&mut self, sheet: Option<&str>, cells: &serde_json::Map<String, serde_json::Value>) -> std::result::Result<String, String> {
+        use serde_json::Value;
+        let i = self.tool_sheet(sheet)?;
+        if cells.is_empty() {
+            return Err("Inga celler angavs.".into());
+        }
+        if cells.len() > TOOL_CELLS {
+            return Err(format!("För många celler: högst {TOOL_CELLS} per anrop."));
+        }
+        let s = &self.sheets[i];
+        let mut writes = Vec::with_capacity(cells.len());
+        for (name, value) in cells {
+            let pos = position(name.trim()).ok_or_else(|| format!("Ogiltig celladress ”{name}”."))?;
+            let text = match value {
+                Value::Null => String::new(),
+                Value::String(t) => t.clone(),
+                Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
+                Value::Number(n) => match n.as_f64() {
+                    Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => (f as i64).to_string(),
+                    _ => n.to_string(),
+                },
+                _ => return Err(format!("Cell {name}: värdet måste vara text, tal, sant/falskt eller null.")),
+            };
+            if text.chars().count() > CELL_CHARS {
+                return Err(format!("Cell {name}: texten är längre än {CELL_CHARS} tecken."));
+            }
+            if s.part.is_none() {
+                return Err(format!("Bladet ”{}” är skrivskyddat.", s.name));
+            }
+            if !s.writable(pos) {
+                return Err(format!("Cell {name} är skyddad och kan inte ändras."));
+            }
+            if s.layout.merged(pos).0 != pos {
+                return Err(format!("Cell {name} ingår i en sammanslagen cell. Skriv i {} i stället.", address(s.layout.merged(pos).0)));
+            }
+            writes.push((pos, text));
+        }
+        self.active = i;
+        self.view.typing = false;
+        let batch = self.serial + 1;
+        let changed = writes.iter().filter(|(pos, text)| self.put(i, *pos, text.clone(), batch)).count();
+        let sheet = &mut self.sheets[i];
+        sheet.selected = writes[0].0;
+        self.view.reveal = true;
+        Ok(format!("Ändrade {changed} celler i {}.", sheet.name))
     }
 }
