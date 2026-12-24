@@ -27,6 +27,8 @@ use crate::theme::{self, Palette};
 
 const MAX_FIELDS: usize = 5000;
 const MAX_DECODED: usize = 256 * 1024 * 1024;
+const TOOL_FIELDS: usize = 1000;
+const TOOL_TEXT: usize = 100_000;
 
 // ============================================================== modell
 
@@ -820,6 +822,93 @@ fn text_ops(f: &Field, val: &Value, w: f32, h: f32, font: &str, size: f32) -> St
     s
 }
 
+// ============================================================== assistentens verktyg
+
+use serde_json::Value as Json;
+
+/// Alternativknappens lägen (utan dubbletter).
+fn radio_states(f: &Field) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for w in &f.widgets {
+        if !w.on.is_empty() && !v.contains(&w.on) {
+            v.push(w.on.clone());
+        }
+    }
+    v
+}
+
+/// Exportvärdet för ett val som getts som exportvärde eller visningstext.
+fn export_of(f: &Field, s: &str) -> Option<String> {
+    let find = |eq: &dyn Fn(&str, &str) -> bool| f.options.iter().find(|(e, d)| eq(e, s) || eq(d, s)).map(|(e, _)| e.clone());
+    find(&|a, b| a == b).or_else(|| find(&|a, b| a.trim().to_lowercase() == b.trim().to_lowercase()))
+}
+
+/// Värdet modellen gav, som fältet lagrar det (samma normalisering som när man fyller i fältet).
+fn tool_value(f: &Field, v: &Json) -> Result<Value, String> {
+    let name = &f.name;
+    if f.read_only {
+        return Err(format!("Fältet ”{name}” är skrivskyddat."));
+    }
+    let wrong = |want: &str| format!("Fältet ”{name}” kräver {want}.");
+    let unknown = |s: &str, options: Vec<String>| format!("”{s}” finns inte som val i fältet ”{name}”. Val: {}.", options.join(", "));
+    let shown: Vec<String> = f.options.iter().map(|(_, d)| d.clone()).collect();
+    match &f.kind {
+        Kind::Text { password: true, .. } => Err(format!("Fältet ”{name}” är ett lösenordsfält och fylls inte i.")),
+        Kind::Text { multiline, max_len, .. } => {
+            let t = v.as_str().ok_or_else(|| wrong("text"))?;
+            let t = t.replace("\r\n", "\n").replace('\r', "");
+            let t = if *multiline { t } else { t.replace('\n', " ") };
+            let len = t.chars().count();
+            if *max_len > 0 && len > *max_len {
+                return Err(format!("Texten till fältet ”{name}” är {len} tecken men högst {max_len} får plats."));
+            }
+            if len > TOOL_TEXT {
+                return Err(format!("Texten till fältet ”{name}” är längre än {TOOL_TEXT} tecken."));
+            }
+            Ok(Value::Text(t))
+        }
+        Kind::Check => {
+            let on = f.widgets.iter().map(|w| w.on.as_str()).find(|o| !o.is_empty()).unwrap_or("Yes");
+            let b = v.as_bool().ok_or_else(|| wrong("sant eller falskt"))?;
+            Ok(Value::State(if b { on.to_owned() } else { "Off".to_owned() }))
+        }
+        Kind::Radio => {
+            let states = radio_states(f);
+            let s = v.as_str().ok_or_else(|| wrong("text (ett av valen)"))?;
+            match states.iter().find(|o| o.as_str() == s) {
+                Some(o) => Ok(Value::State(o.clone())),
+                None => Err(unknown(s, states)),
+            }
+        }
+        Kind::Combo { editable } => {
+            let s = v.as_str().ok_or_else(|| wrong("text"))?;
+            match export_of(f, s) {
+                Some(e) => Ok(Value::Text(e)),
+                None if s.is_empty() || *editable && s.chars().count() <= TOOL_TEXT => Ok(Value::Text(s.to_owned())),
+                None => Err(unknown(s, shown)),
+            }
+        }
+        Kind::List { multi } => {
+            let items: Vec<&str> = match v {
+                Json::String(s) => vec![s.as_str()],
+                Json::Array(a) => a.iter().map(|x| x.as_str().ok_or_else(|| wrong("en lista med text"))).collect::<Result<_, _>>()?,
+                _ => return Err(wrong("en lista med text")),
+            };
+            if !*multi && items.len() > 1 {
+                return Err(format!("Fältet ”{name}” tillåter bara ett val."));
+            }
+            let mut out: Vec<String> = Vec::new();
+            for s in items {
+                let e = export_of(f, s).ok_or_else(|| unknown(s, shown.clone()))?;
+                if !out.contains(&e) {
+                    out.push(e);
+                }
+            }
+            Ok(Value::Multi(out))
+        }
+    }
+}
+
 // ============================================================== tillstånd och gränssnitt
 
 pub enum FormAction {
@@ -895,6 +984,76 @@ impl FormState {
         self.grab_focus = true;
         self.scroll_to = true;
         self.goto = Some((self.fields[fi].widgets[wi].page, self.fields[fi].widgets[wi].rect));
+    }
+
+    /// Fälten som JSON åt assistenten. Lösenordsfält får inget värde.
+    pub fn tool_fields(&self) -> Json {
+        let list = self.fields.iter().zip(&self.values).take(TOOL_FIELDS).map(|(f, v)| {
+            let shown = |e: &String| Json::from(f.display_of(e));
+            let (kind, value) = match (&f.kind, v) {
+                (Kind::Text { .. }, Value::Text(t)) => ("text", Json::from(t.as_str())),
+                (Kind::Check, Value::State(s)) => ("check", Json::from(*s != "Off" && !s.is_empty())),
+                (Kind::Radio, Value::State(s)) => ("radio", if s == "Off" { Json::Null } else { Json::from(s.as_str()) }),
+                (Kind::Combo { .. }, Value::Text(t)) => ("choice", shown(t)),
+                (Kind::List { .. }, Value::Multi(m)) => ("list", m.iter().map(shown).collect()),
+                _ => ("text", Json::Null),
+            };
+            let options: Vec<String> = match f.kind {
+                Kind::Radio => radio_states(f),
+                _ => f.options.iter().map(|(_, d)| d.clone()).collect(),
+            };
+            let mut o = serde_json::json!({
+                "name": f.name, "type": kind, "required": f.required, "read_only": f.read_only,
+                "page": f.widgets.first().map_or(1, |w| w.page + 1),
+            });
+            match f.kind {
+                Kind::Text { password: true, .. } => o["password"] = true.into(),
+                _ => o["value"] = value,
+            }
+            if !options.is_empty() {
+                o["options"] = options.into();
+            }
+            match f.kind {
+                Kind::Text { multiline, max_len, .. } => {
+                    if multiline {
+                        o["multiline"] = true.into();
+                    }
+                    if max_len > 0 {
+                        o["max_len"] = max_len.into();
+                    }
+                }
+                Kind::List { multi } => o["multiple"] = multi.into(),
+                _ => {}
+            }
+            o
+        });
+        Json::Array(list.collect())
+    }
+
+    /// Fyller i fälten (namn → värde). Allt kontrolleras först så att inget ändras vid fel.
+    pub fn tool_fill(&mut self, values: &serde_json::Map<String, Json>) -> Result<String, String> {
+        if values.is_empty() {
+            return Err("Inga fält angavs.".into());
+        }
+        if values.len() > TOOL_FIELDS {
+            return Err(format!("För många fält: högst {TOOL_FIELDS} per anrop."));
+        }
+        let mut set: Vec<(usize, Value)> = Vec::new();
+        for (name, v) in values {
+            let hits: Vec<usize> = (0..self.fields.len()).filter(|&i| self.fields[i].name == *name).collect();
+            if hits.is_empty() {
+                let names: Vec<&str> = self.fields.iter().map(|f| f.name.as_str()).take(50).collect();
+                return Err(format!("Fältet ”{name}” finns inte. Fält: {}.", names.join(", ")));
+            }
+            for fi in hits {
+                set.push((fi, tool_value(&self.fields[fi], v)?));
+            }
+        }
+        let n = set.len();
+        for (fi, v) in set {
+            self.values[fi] = v;
+        }
+        Ok(format!("Fyllde i {n} fält."))
     }
 
     /// Sidan och rektangeln visaren ska rulla till efter Tab (om en sådan väntar).
@@ -1482,5 +1641,103 @@ mod tests {
         assert!(apply(b"inte en pdf", None, &[]).is_err());
         let fs = read_fields(include_bytes!("../../tests/data/krypterad.pdf"), Some("hemligt"));
         assert!(fs.is_empty());
+    }
+
+    fn map(v: Json) -> serde_json::Map<String, Json> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn verktyg_listar_faltens_typ_och_varde() {
+        let st = FormState::load(&build(0), None);
+        let list = st.tool_fields();
+        let f = |n: &str| list.as_array().unwrap().iter().find(|f| f["name"] == n).unwrap().clone();
+        assert_eq!((f("namn")["type"].as_str(), f("namn")["value"].as_str(), f("namn")["max_len"].as_u64()), (Some("text"), Some("Anna"), Some(40)));
+        assert_eq!(f("anm")["multiline"], true);
+        assert_eq!((f("ok")["type"].as_str(), &f("ok")["value"]), (Some("check"), &Json::Bool(false)));
+        assert_eq!(f("val")["type"], "radio");
+        assert_eq!(f("val")["options"], serde_json::json!(["A", "B"]));
+        assert_eq!(f("val")["value"], Json::Null);
+        assert_eq!(f("stad")["type"], "choice");
+        assert_eq!(f("stad")["options"], serde_json::json!(["Stockholm", "Göteborg"]));
+        assert_eq!(f("lista")["type"], "list");
+        assert_eq!(f("lista")["page"], 1);
+        assert_eq!(f("lista")["read_only"], false);
+        assert!(list.as_array().unwrap().iter().all(|f| f["name"] != "skicka"));
+    }
+
+    #[test]
+    fn verktyg_fyller_i_och_sparar() {
+        let bytes = build(0);
+        let mut st = FormState::load(&bytes, None);
+        let msg = st
+            .tool_fill(&map(serde_json::json!({
+                "namn": "Åsa", "anm": "Rad 1\r\nRad 2", "ok": true, "val": "B", "stad": "Göteborg", "lista": ["b"]
+            })))
+            .unwrap();
+        assert_eq!(msg, "Fyllde i 6 fält.");
+        assert!(st.dirty());
+        let list = st.tool_fields();
+        let f = |n: &str| list.as_array().unwrap().iter().find(|f| f["name"] == n).unwrap().clone();
+        assert_eq!((f("anm")["value"].as_str(), f("ok")["value"].as_bool(), f("val")["value"].as_str()), (Some("Rad 1\nRad 2"), Some(true), Some("B")));
+        assert_eq!(f("stad")["value"], "Göteborg");
+        assert_eq!(f("lista")["value"], serde_json::json!(["b"]));
+        // Exportvärde eller visningstext, och bortkryssat igen.
+        st.tool_fill(&map(serde_json::json!({"stad": "sto", "ok": false, "lista": "A"}))).unwrap();
+        let fs = FormState::load(&bytes, None).fields;
+        assert_eq!(st.values[st.fields.iter().position(|f| f.name == "stad").unwrap()], Value::Text("sto".into()));
+        assert_eq!(st.values[st.fields.iter().position(|f| f.name == "lista").unwrap()], Value::Multi(vec!["a".into()]));
+        assert_eq!(fs.len(), st.fields.len());
+        let out = apply(&bytes, None, &st.changes()).unwrap();
+        let back = read_fields(&out, None);
+        assert_eq!(by_name(&back, "namn").value, Value::Text("Åsa".into()));
+        assert_eq!(by_name(&back, "val").value, Value::State("B".into()));
+        assert_eq!(by_name(&back, "stad").value, Value::Text("sto".into()));
+    }
+
+    #[test]
+    fn verktyg_ogiltigt_andrar_inget() {
+        let mut st = FormState::load(&build(0), None);
+        for bad in [
+            serde_json::json!({"namn": "Ny", "finns_inte": "x"}),
+            serde_json::json!({"namn": "Ny", "ok": "ja"}),
+            serde_json::json!({"namn": "Ny", "val": "C"}),
+            serde_json::json!({"namn": "Ny", "stad": "Malmö"}),
+            serde_json::json!({"namn": "Ny", "lista": ["a", "x"]}),
+            serde_json::json!({"namn": "Ny", "lista": ["a", "b"]}),
+            serde_json::json!({"namn": "x".repeat(41)}),
+            serde_json::json!({"namn": 5}),
+            serde_json::json!({}),
+        ] {
+            assert!(st.tool_fill(&map(bad)).is_err());
+            assert!(!st.dirty());
+        }
+        let err = st.tool_fill(&map(serde_json::json!({"nope": "x"}))).unwrap_err();
+        assert!(err.contains("namn") && err.contains("lista"), "{err}");
+        // Skrivskyddade fält och lösenordsfält.
+        let mut fields = read_fields(&build(0), None);
+        let ro = fields.iter().position(|f| f.name == "namn").unwrap();
+        fields[ro].read_only = true;
+        fields.push(Field { name: "pw".into(), kind: Kind::Text { multiline: false, password: true, comb: false, max_len: 0 }, value: Value::Text("hemligt".into()), ..fields[ro].clone() });
+        fields.last_mut().unwrap().read_only = false;
+        let mut st = FormState::from_fields(fields);
+        assert!(st.tool_fill(&map(serde_json::json!({"namn": "x"}))).unwrap_err().contains("skrivskyddat"));
+        assert!(st.tool_fill(&map(serde_json::json!({"pw": "x"}))).unwrap_err().contains("lösenord"));
+        let pw = st.tool_fields().as_array().unwrap().iter().find(|f| f["name"] == "pw").unwrap().clone();
+        assert_eq!(pw["password"], true);
+        assert!(pw.get("value").is_none());
+        assert!(!st.dirty());
+    }
+
+    #[test]
+    fn verktyg_fyller_alla_falt_med_samma_namn() {
+        let mut fields = read_fields(&build(0), None);
+        let i = fields.iter().position(|f| f.name == "namn").unwrap();
+        let mut twin = fields[i].clone();
+        twin.id = (9999, 0);
+        fields.push(twin);
+        let mut st = FormState::from_fields(fields);
+        assert_eq!(st.tool_fill(&map(serde_json::json!({"namn": "Båda"}))).unwrap(), "Fyllde i 2 fält.");
+        assert_eq!(st.changes().len(), 2);
     }
 }

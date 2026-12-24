@@ -26,6 +26,7 @@ Fäst viktiga flikar med högerklick och fortsätt med samma filer och delade vy
 Välj *Även dokument* i `Ctrl+Shift+F` för att söka i text, PMD, Word, ODT, PDF, EPUB, PowerPoint och Excel.
 Under *Verktyg → Jämför dokument…* visas texten i två filer sida vid sida.
 [Anteckningsläget](docs/handbok.md#anteckningar) (`Ctrl+Shift+A`) visar en mapp med Markdown-filer som sökbara anteckningar som sparas av sig själva.
+I Linuxbygget [LFS](https://github.com/felixarvid2/LFS) kan systemets [AI-assistent](docs/handbok.md#ai-assistent) göra nästan allt i Kladd åt dig. Den är av tills du slår på den i inställningarna.
 
 ## Android
 

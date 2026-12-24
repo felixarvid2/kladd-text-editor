@@ -9,13 +9,15 @@ pub const EN: &[(&str, &str)] = &[
          filerna till som nya flikar där.\n\n\
          -n, --new-window   öppna ett separat fönster\n    \
          --notes        visa anteckningarna (även --anteckningar)\n    \
-         --new-note     börja på en ny anteckning",
+         --new-note     börja på en ny anteckning\n    \
+         --ai-check     prova anslutningen till AI-agenten (Linuxbygget LFS)",
         "Usage: kladd [--new-window] [--notes | --new-note] [FILE ...]\n\n\
          Opens each file in its own tab. If Kladd is already running, the\n\
          files are added there as new tabs.\n\n\
          -n, --new-window   open a separate window\n    \
          --notes        show the notes\n    \
-         --new-note     start a new note",
+         --new-note     start a new note\n    \
+         --ai-check     test the connection to the AI agent (the LFS Linux build)",
     ),
     ("kladd: kunde inte skapa {path}: {e}", "kladd: could not create {path}: {e}"),
     // Gemensamma ord

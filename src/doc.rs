@@ -618,6 +618,23 @@ impl Document {
         Ok(warnings)
     }
 
+    /// Texten med det som hör till den, utan sökväg: för att skriva en kopia utan att röra fliken.
+    pub fn copy_for_export(&self) -> Document {
+        Document {
+            text: self.text.clone(),
+            encoding: self.encoding,
+            line_ending: self.line_ending,
+            dirty: self.dirty,
+            docx: self.docx,
+            word_view: self.word_view,
+            pdf: self.pdf,
+            pmd: self.pmd,
+            images: self.images.clone(),
+            docx_source: self.docx_source.clone(),
+            ..Document::new_untitled(0, 0)
+        }
+    }
+
     fn save_pmd(&mut self, path: &Path) -> Result<Vec<String>, String> {
         let write = |bytes: &[u8]| write_atomic(path, bytes).map_err(|e| describe_io_error(&e, path));
         let ext = ext_of(path);

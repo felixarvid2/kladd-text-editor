@@ -53,6 +53,7 @@ pub mod edit_new;
 pub mod edit_ops;
 pub mod edit_table;
 pub mod edit_text;
+pub mod edit_tool;
 pub mod edit_view;
 pub mod edit_xml;
 pub mod save;
@@ -84,6 +85,8 @@ mod view_tests;
 mod chart_tests;
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod edit_tool_tests;
 #[cfg(test)]
 mod new_deck_tests;
 #[cfg(test)]

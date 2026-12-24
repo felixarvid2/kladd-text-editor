@@ -60,6 +60,8 @@ pub enum Scope {
     Pdf,
     /// Presentationsvyn (.pptx).
     Pptx,
+    /// AI-assistenten är påslagen i inställningarna.
+    Ai,
 }
 
 /// Ögonblicksbild av det som `enabled` och `checked` behöver veta om appen. Byggs en gång per bild
@@ -226,6 +228,7 @@ impl Command {
             Scope::Word => env.word,
             Scope::Pdf => env.pdf,
             Scope::Pptx => env.pptx,
+            Scope::Ai => env.settings.ai,
         }
     }
 
@@ -244,7 +247,6 @@ pub fn menu_items<'a>(cat: Category, env: &'a Env<'a>) -> impl Iterator<Item = &
     ALL.iter().filter(move |c| c.cat == cat && c.menu && c.in_scope(env))
 }
 
-#[cfg(test)]
 pub fn find(id: &str) -> Option<&'static Command> {
     ALL.iter().find(|c| c.id == id)
 }
@@ -410,6 +412,7 @@ pub static ALL: &[Command] = &[
     Command::new("view.side_preview", "Förhandsvisning bredvid texten", View, "", always, |a, _| a.settings.side_preview = !a.settings.side_preview).checked(|e| e.settings.side_preview),
     Command::new("view.workspace", "Mappträd", View, "Ctrl+Shift+E", always, |a, c| a.toggle_workspace_panel(c)).checked(|e| e.settings.workspace_panel),
     Command::new("view.notes", "Anteckningar", View, "Ctrl+Shift+A", always, |a, _| a.notes_toggle()).checked(|e| e.settings.notes_panel),
+    Command::new("view.ai", "AI-assistent", View, "Ctrl+Alt+I", always, |a, _| a.ai_toggle_panel()).checked(|e| e.settings.ai_panel).scope(Scope::Ai),
     Command::new("view.document", "Visa som dokument", View, "", |e| e.doc_capable, |a, _| {
         if let Some(d) = a.docs.get_mut(a.active) {
             d.word_view = !d.word_view;

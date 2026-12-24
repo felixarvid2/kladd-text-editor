@@ -25,6 +25,7 @@ Den fullständiga beskrivningen av Kladds funktioner. En kort översikt finns i 
 - **Delad vy** – `Ctrl+\` delar fönstret i två rutor bredvid varandra, `Ctrl+Shift+\` över varandra (eller *Dela vyn* / *Dela vågrätt* i menyn). Välj flik per ruta i rutans egen väljare, eller visa samma dokument två gånger med egen rullning. Dra skiljelinjen för att ändra storleken; `F6` byter aktiv ruta.
 - **Arbetsmapp** (`Ctrl+Shift+E`): filträd i en sidopanel med nytt, byt namn och ta bort (till papperskorgen), **snabböppna** (`Ctrl+E`) med suddig filnamnssökning och **sök i filer** (`Ctrl+Shift+F`) i mappen eller alla flikar, med ersättning över flera filer.
 - **Anteckningar** (`Ctrl+Shift+A`): en mapp med Markdown-filer som sökbara anteckningar i en sidopanel, med automatisk sparning. Se [Anteckningar](#anteckningar).
+- **AI-assistent** (`Ctrl+Alt+I`, av från början): be systemagenten i Linuxbygget LFS att läsa, ändra och spara det du har öppet. Se [AI-assistent](#ai-assistent).
 - **Sök i dokument** – markera *Även dokument* i `Ctrl+Shift+F`. Sökningen går igenom öppna flikar med osparade ändringar eller filer i arbetsmappen. Den läser brödtext i Portable Markdown, Word- och ODT-text, PDF-filens textlager, EPUB-kapitel, PowerPoint-bilder med talaranteckningar samt Excel-blad med celladresser och värden. Klicka för att gå till texten, sidan, avsnittet, presentationsbilden eller cellen. Skannade sidor utan textlager behöver OCR. Läget är skrivskyddat. För ersättning i vanliga textfiler avmarkerar du *Även dokument*. Filer som har ändrats sedan sökningen hoppas över. När gränsen på 5 000 träffar nås behöver du förfina sökningen innan du ersätter.
 - **Jämför dokument** – öppna *Verktyg → Jämför dokument…* och välj en flik eller *Välj dokument…* på varje sida. Klicka på *Jämför*. Ett minus visar borttagna rader och ett plus visar tillagda. *Endast skillnader* döljer gemensamma rader. Jämförelsen gäller utdragen text och omfattar som mest 4 MiB och 150 000 rader per sida. Ändringar i bilder, diagram och sidlayout kan därför saknas.
 - **Gränser för filer på disk** – dokumentsökning och jämförelse hoppar över dokument större än 32 MiB, paket med mer än 192 MiB uppackat innehåll och vanliga textfiler större än 2 MiB. För stora textfiler kan du öppna filen i en flik och söka där.
@@ -39,7 +40,7 @@ Den fullständiga beskrivningen av Kladds funktioner. En kort översikt finns i 
 - **Stavningskontroll** i dokumentläget, med svenska och engelska ordlistor från systemet, eller hämtade i Kladd på Windows och macOS.
 - **Uppdateringar** – Kladd kollar högst en gång per dygn på GitHub om det finns en nyare version och visar då ett diskret fält med *Visa nyheter*, *Hämta och installera*, *Senare* och *Hoppa över*. Installationsfilen hämtas för ditt system (Windows-installationsprogram, macOS-skivavbild, .deb eller AppImage) och inget körs förrän du klickar. Kontrollen kan stängas av i *Inställningar → Allmänt*, och *Hjälp → Sök efter uppdateringar* kontrollerar direkt.
 
-- **Menyrad, kommandopalett och inställningar** – menyraden *Arkiv · Redigera · Visa · Infoga · Verktyg · Hjälp* (och *Format* i dokumentläget) ligger i övre raden; i ett smalt fönster samlas menyerna under hamburgerknappen som undermenyer. Menyerna visar bara det som hör till läget (text, dokument eller PDF). `Ctrl+Shift+P` öppnar kommandopaletten: skriv några bokstäver av ett kommando (på svenska eller engelska) så visas det med kategori och kortkommando, senast använda överst; Enter kör det. `Ctrl+,` öppnar *Inställningar* med sektionerna Allmänt (språk, tema, textstorlek, uppdateringar, spara automatiskt, säkerhetskopior), Redigerare, Dokument (författarnamn, stavning, grammatik och server), PDF och Avancerat.
+- **Menyrad, kommandopalett och inställningar** – menyraden *Arkiv · Redigera · Visa · Infoga · Verktyg · Hjälp* (och *Format* i dokumentläget) ligger i övre raden; i ett smalt fönster samlas menyerna under hamburgerknappen som undermenyer. Menyerna visar bara det som hör till läget (text, dokument eller PDF). `Ctrl+Shift+P` öppnar kommandopaletten: skriv några bokstäver av ett kommando (på svenska eller engelska) så visas det med kategori och kortkommando, senast använda överst; Enter kör det. `Ctrl+,` öppnar *Inställningar* med sektionerna Allmänt (språk, tema, textstorlek, uppdateringar, spara automatiskt, säkerhetskopior), Redigerare, Dokument (författarnamn, stavning, grammatik och server), PDF, AI-assistent (bara i Linux) och Avancerat.
 
 ## Kom igång
 
@@ -515,6 +516,44 @@ En PowerPoint-presentation (`.pptx`, och även `.ppsx`, `.potx` och `.pptm`) öp
 
 **3D.** Diagram i 3D (cirkel, stapel, linje och yta) ritas med djup, sidor och belysning, och former med 3D-kant (fasning) får skuggade kanter som i PowerPoint. Former som är vridna i 3D (isometriska och perspektiviska kameror) visas förenklat: formen trycks ihop och djupet ritas som en enfärgad extrudering, men texten står kvar rakt framifrån.
 
+## AI-assistent
+
+Assistenten är systemagenten i Linuxbygget [LFS](https://github.com/felixarvid2/LFS) (`goose serve`). Kladd ger den verktyg för det du har öppet, så att den kan göra det du ber om i stället för att bara beskriva hur man gör. Den finns bara i Linux och är **av tills du slår på den**.
+
+1. Installera agenten i LFS-bygget med `system/install-agent.sh`. Där väljer du också språkmodell.
+2. Öppna *Inställningar → AI-assistent* och markera *Slå på AI-assistenten*.
+3. Klicka på *Prova anslutningen*. Samma prov går att göra i terminalen med `kladd --ai-check`.
+
+Panelen visas till höger och slås av och på med `Ctrl+Alt+I`. Skriv vad du vill ha gjort och tryck `Enter` (`Shift+Enter` ger en ny rad). *Stopp* avbryter.
+
+![Assistenten har skrivit ett brev och frågar innan det sparas](ai-assistent-morkt.png)
+
+**Det här kan den göra:**
+
+- läsa och söka i alla öppna flikar och i arbetsmappens filer, även Word, PDF, Excel, PowerPoint och böcker
+- skriva, byta ut och markera text, och köra nästan alla kommandon i menyerna: formatera, infoga, granska, dela vyn, byta tema och så vidare
+- fylla i celler och formler i arbetsböcker, göra och ändra bilder i presentationer, ordna PDF-sidor och fylla i formulär
+- skapa, öppna, spara, exportera och stänga flikar, och skapa, döpa om och slänga filer
+- läsa och skapa anteckningar, lägga tillbaka äldre versioner, ändra inställningar och använda git.
+
+Öppnar ett kommando en dialog svarar du själv i den.
+
+**Du bestämmer hur mycket den får göra** i listan under textfältet:
+
+| Läge | Betydelse |
+|---|---|
+| Gör direkt | Ändringar som går att ångra görs direkt |
+| Fråga först | Kladd frågar före varje ändring |
+| Bara läsa | Inget får ändras |
+
+I alla lägen frågar Kladd innan något skrivs till disk (spara, exportera, skapa, döpa om, slänga), innan osparade ändringar kastas, innan inställningar ändras, före git-kommandon som ändrar arkivet eller använder nätet, och innan en fil utanför den öppna mappen och anteckningarna läses. En anteckning, och en fil när *Spara automatiskt* är på, sparas som vanligt av sig själv även när det är assistenten som har ändrat den.
+
+*Ångra* i samtalet lägger tillbaka texten som den var före ändringen, så länge du inte har skrivit något sedan dess. `Ctrl+Z` fungerar som vanligt.
+
+**Det som skickas.** Det du skriver, och det assistenten läser för att svara, går till språkmodellen som är vald i LFS-bygget. *Visa det som skickades* visar precis vad som gick iväg med din fråga. Lösenord, nycklar och annat som Kladd känner igen som hemligt byts mot `[REDACTED]`, men lita inte på att allt hittas. Filer som är undantagna i `/etc/ai/agent.toml` (`never_read`) och nyckelfiler läses aldrig, inte heller när du själv har dem öppna.
+
+**Bra att veta.** Kladd räknar inte om formler som assistenten skriver; det gör Excel eller LibreOffice när filen öppnas där. Assistenten kommer inte ihåg ett samtal när du har startat om Kladd.
+
 ## Kortkommandon
 
 På Mac används ⌘ i stället för Ctrl och ⌥ i stället för Alt.
@@ -539,6 +578,7 @@ På Mac används ⌘ i stället för Ctrl och ⌥ i stället för Alt.
 | `Ctrl+E` | Snabböppna fil i arbetsmappen (inte i dokumentläget, där är det centrera, och inte i presentationer, där är det redigeringsläget) |
 | `Ctrl+Shift+E` | Mappträd (arbetsmapp) på/av; i dokumentläget Spåra ändringar |
 | `Ctrl+Shift+A` | Anteckningar på/av, se [Anteckningar](#anteckningar) |
+| `Ctrl+Alt+I` | AI-assistenten på/av, när den är påslagen, se [AI-assistent](#ai-assistent) |
 | `Ctrl+Shift+G` | Källkontroll (Git) i sidopanelen |
 | `Ctrl+Enter` | Checka in (i meddelanderutan i källkontrollen) |
 | `F3` / `Shift+F3` | Nästa / föregående träff |

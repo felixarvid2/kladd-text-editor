@@ -298,7 +298,7 @@ impl KladdApp {
     }
 
     /// Lägger en ny, namnlös presentation i en ny flik (ingen sökväg förrän man sparar).
-    fn pptx_install_new(&mut self, ctx: &egui::Context, bytes: Vec<u8>) {
+    pub(crate) fn pptx_install_new(&mut self, ctx: &egui::Context, bytes: Vec<u8>) {
         match crate::pptx::Deck::open(&bytes) {
             Ok(deck) => {
                 self.untitled_counter += 1;

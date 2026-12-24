@@ -364,6 +364,13 @@ pub struct Session {
     pub signature_removed: bool,
 }
 
+/// Ett läge i historiken: flera ändringar efter det kan slås ihop till ett steg eller ångras som ett.
+pub struct Checkpoint {
+    next_rev: u64,
+    redo: Vec<Step>,
+    signature_removed: bool,
+}
+
 /// Resultatet av en ändring: den nya presentationen.
 pub struct Applied {
     pub deck: Deck,
@@ -447,6 +454,57 @@ impl Session {
             self.signature_removed = true;
         }
         Ok(Some(Applied { deck: new, signature_removed: sig }))
+    }
+
+    /// Tar ett läge att gå tillbaka till. Gör-om-listan läggs undan tills `collapse` eller `rollback`.
+    pub fn checkpoint(&mut self) -> Checkpoint {
+        Checkpoint { next_rev: self.next_rev, redo: std::mem::take(&mut self.redo), signature_removed: self.signature_removed }
+    }
+
+    /// Slår ihop stegen efter läget till ett ångra-steg (utan steg återställs gör-om-listan).
+    pub fn collapse(&mut self, cp: Checkpoint) {
+        let Some(first) = self.undo.iter().position(|s| s.rev_after >= cp.next_rev) else {
+            self.redo = cp.redo;
+            return;
+        };
+        let rest: Vec<Step> = self.undo.drain(first + 1..).collect();
+        let top = &mut self.undo[first];
+        for s in rest {
+            // Före: det äldsta innehållet. Efter: det senaste.
+            for (k, v) in s.before {
+                if !top.before.iter().any(|(n, _)| *n == k) {
+                    top.before.push((k, v));
+                }
+            }
+            for (k, v) in s.after {
+                match top.after.iter_mut().find(|(n, _)| *n == k) {
+                    Some(e) => e.1 = v,
+                    None => top.after.push((k, v)),
+                }
+            }
+            top.rev_after = s.rev_after;
+        }
+        top.merge = None;
+    }
+
+    /// Ångrar stegen efter läget och återställer gör-om-listan. Ger presentationen som den blev
+    /// (`None` om inget steg fanns). `deck` är den nuvarande presentationen.
+    pub fn rollback(&mut self, deck: &Deck, cp: Checkpoint) -> Result<Option<Deck>, String> {
+        let mut now: Option<Deck> = None;
+        let mut result = Ok(());
+        while self.undo.last().is_some_and(|s| s.rev_after >= cp.next_rev) {
+            match self.undo(now.as_ref().unwrap_or(deck)) {
+                Ok(Some(d)) => now = Some(d),
+                Ok(None) => break,
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        }
+        self.redo = cp.redo;
+        self.signature_removed = cp.signature_removed;
+        result.map(|()| now)
     }
 
     pub fn undo(&mut self, deck: &Deck) -> Result<Option<Deck>, String> {
